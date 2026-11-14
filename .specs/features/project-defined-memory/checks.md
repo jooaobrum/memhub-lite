@@ -166,7 +166,7 @@ Proof: `uv run pytest tests/test_project.py -k "maintenance_example_shipped"`
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none yet
-- **Boundary:** -
-- **Abandoned:** -
+- **Dispatched:** Verifier at `61c5b27` (2026-11-14); no screens sub-agent - no capture
+- **Boundary:** C1-C36 closed at `61c5b27`; `check_proofs.py` 38 pass, 0 fail
+- **Abandoned:** none
 - **Walked:** n/a - no screen
