@@ -68,6 +68,14 @@ def test_default_scope(mm, pool, llm, emb, cfg):
     assert facts.add("a fact").events[0].scope == "user"
 
 
+def test_default_scope_two_scopes(tmp_path, pool, llm, emb, cfg):
+    path = tmp_path / "memory.md"
+    path.write_text('---\ntypes:\n  note: {content_template: "{content}", scopes: [workspace, user]}\n---\n')
+    m = Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "memory": str(path)}).scope(**IDS)
+    ev = m.add("x", type="note").events[0]
+    assert (ev.scope, ev.event) == ("user", "ADD")
+
+
 def test_scope_not_allowed(mm):
     raises(lambda: mm.add(fix(), type="fix", scope="user"), "'user'", "fix")
 
@@ -76,7 +84,7 @@ def test_scope_not_allowed(mm):
     ([{"cause": "x"}], ("steps", "0", "action")),
     ([{"cause": "x", "action": "y", "note": "z"}], ("note",)),
     ("x", ("steps",)),
-    ([{"cause": "x", "action": 5}], ("steps",)),
+    ([{"cause": "x", "action": 5}], ("steps.0.action",)),
 ])
 def test_object_list_rule(steps, named, mm):
     raises(lambda: mm.add(fix(steps=steps), type="fix"), *named)

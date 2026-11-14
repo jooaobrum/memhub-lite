@@ -4,7 +4,7 @@ Mutations: 3
 Build: `uv run ruff check src tests`; `uv run python -m compileall -q src`
 Plan: `.specs/features/project-defined-memory/plan.md`
 
-36 checks in 7 slices · 5 one-way doors · 0 open
+37 checks in 7 slices · 5 one-way doors · 0 open
 
 ## Checks
 
@@ -62,13 +62,13 @@ Proof: `uv run pytest tests/test_project.py -k "option_value_rules"`
 **C16** - The PRD fix added with `type="fix", scope="workspace"` returns one event `PENDING` / `candidate` / `fix` / `workspace` with content `XXX -> DSQPODPO -> IODSQOIDIQ; BBBBBB -> 9DSIQJDIJ`, and the stored payload equals the input dict with the steps in order (AC 16)
 Proof: `uv run pytest tests/test_types.py -k "direct_add_fix"`
 
-**C17** - With no `scope`, the fix is written `workspace` / `PENDING`, a `profile` `user` / `ADD` / `active`, and a `fact` with no `scopes` `user` (AC 17)
+**C17** - With no `scope`, the fix is written `workspace` / `PENDING`, a `profile` `user` / `ADD` / `active`, a `fact` with no `scopes` `user`, and a type with `scopes: [workspace, user]` `user` / `ADD` (AC 17)
 Proof: `uv run pytest tests/test_types.py -k "default_scope"`
 
 **C18** - The fix with `scope="user"` raises `ValidationError` naming `user` and `fix` (AC 18)
 Proof: `uv run pytest tests/test_types.py -k "scope_not_allowed"`
 
-**C19** - `steps: [{"cause": "x"}]` raises naming `steps`, `0` and `action`; an extra `note` raises naming `note`; `steps: "x"` and an `action` of `5` each raise naming `steps` (AC 19)
+**C19** - `steps: [{"cause": "x"}]` raises naming `steps`, `0` and `action`; an extra `note` raises naming `note`; `steps: "x"` raises naming `steps`; an `action` of `5` raises naming `steps.0.action` (AC 19)
 Proof: `uv run pytest tests/test_types.py -k "object_list_rule"`
 
 **C20** - A `list[str]` field `["E47", "6205"]` is stored as a list and rendered `E47, 6205`; `["E47", 3]` and `"E47"` each raise naming the field (AC 20)
@@ -99,6 +99,9 @@ Proof: `uv run pytest tests/test_types.py -k "require_absent_optional"`
 
 **C28** - `require` naming a field the type does not declare raises `ConfigError` naming the field and the type (AC 28)
 Proof: `uv run pytest tests/test_project.py -k "require_undeclared_field"`
+
+**C37** - A `require` value whose YAML type does not fit its field raises `ConfigError` naming `<type>.require.<field>`: `123` on a `str`, `yes` (a YAML boolean) on a `str`, `1.5` on an `int`, any value on a `list[str]`; `"123"` on `str`, `true` on `bool`, `2` on `int` and `1` on `float` are accepted and match (AC 37, Verifier finding 2)
+Proof: `uv run pytest tests/test_project.py -k "require_value_type"`
 
 ### S5 - machine_fact is keyed
 
@@ -136,12 +139,12 @@ Proof: `uv run pytest tests/test_project.py -k "maintenance_example_shipped"`
 | --- | --- | --- |
 | Landing doors (5) | 1 memory.md format C1 C5 C13 · 2 field grammar C9 C14 C19 C20 · 3 rendering C9 C16 C20 C21 · 4 keyed C29 C30 C31 C32 · 5 public API C17 C33 C35 | - |
 | frontmatter keys (5) | `types` C1 C4 · `areas` C1 C8 · `entities` C1 C8 · `strict` C1 C8 · `review` C7 C8 | - |
-| long-form options (8) | `fields` C10 C12 · `content_template` C10 · `review` C15 · `scopes` C15 C17 C18 · `keyed` C15 C31 · `keys` C31 C30 · `area` C15 · `require` C26 C28 | - |
+| long-form options (8) | `fields` C10 C12 · `content_template` C10 · `review` C15 · `scopes` C15 C17 C18 · `keyed` C15 C31 · `keys` C31 C30 · `area` C15 · `require` C26 C28 C37 | - |
 | field types, door 2 (8) | `str` C9 · `int` C9 · `float` C14 · `bool` C14 · `list[str]` C20 · `list[int]` C20 · `list[{...}]` C19 · `list[{a, b}]` shorthand C14 | - |
 | entity modes (3) | `isolate` C1 · `tag` C1 C8 · mapping C8 | - |
 | memory path origins (3) | yaml-relative C2 · code/cwd C2 · default `./memory.md` via harness env C3 | - |
 | `review` sources (4) | memory.md only C7 · both files C7 · env over C7 · code over C7 | - |
-| scope resolution, AC 17 (3) | one scope listed C17 · `profile` user C17 · no `scopes` C17 | - |
+| scope resolution, AC 17 (4) | one scope listed C17 · `profile` user C17 · no `scopes` C17 · two scopes C17 | - |
 | require examples, AC 26 (4) | `not solved` C26 · `Solved` C26 · ` solved ` C26 · `solved?` C26 | - |
 | key examples, AC 29/30 (4) | `seal` C29 · ` Seal ` C29 · `vibration` C30 · missing C30 | - |
 | refusals before embed/SQL, C25 (7) | wrong scope C25 · bad step C25 · empty symptom C25 · extra field C25 · unknown type C25 · not solved C25 · unknown key C25 | - |
@@ -166,7 +169,7 @@ Proof: `uv run pytest tests/test_project.py -k "maintenance_example_shipped"`
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** Verifier at `61c5b27` (2026-11-14); no screens sub-agent - no capture
+- **Dispatched:** Verifier at `91dfa6a` (2026-11-14), returned: FAIL, 3 findings (1 mutation of 4 not killed); no screens sub-agent - no capture
 - **Boundary:** C1-C36 closed at `61c5b27`; `check_proofs.py` 38 pass, 0 fail
 - **Abandoned:** none
 - **Walked:** n/a - no screen

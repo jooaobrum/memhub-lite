@@ -207,6 +207,26 @@ def test_require_undeclared_field(tmp_path, build):
             "outcome", "fix")
 
 
+@pytest.mark.parametrize("fields,require,named", [
+    ("{code: str}", "{code: 123}", "t.require.code"),
+    ("{ok: str}", "{ok: yes}", "t.require.ok"),
+    ("{n: int}", "{n: 1.5}", "t.require.n"),
+    ('{tags: "list[str]"}', "{tags: a}", "t.require.tags"),
+])
+def test_require_value_type_refused(fields, require, named, tmp_path, build):
+    refused(build, types(tmp_path, f't: {{content_template: "x", fields: {fields}, require: {require}}}'), named)
+
+
+def test_require_value_type_accepted(tmp_path, build):
+    mem = build(types(tmp_path, """
+        t:
+          content_template: "{code}"
+          fields: {code: str, ok: bool, n: int, r: float}
+          require: {code: "123", ok: true, n: 2, r: 1}
+    """))
+    assert mem.check_fields("t", {"code": "123", "ok": True, "n": 2, "r": 1.0})["content"] == "123"
+
+
 @pytest.mark.parametrize("spec", [
     'mf: {content_template: "{key}: {value}", keyed: true}',
     'mf: {content_template: "{key}: {value}", keys: {seal: s}}',

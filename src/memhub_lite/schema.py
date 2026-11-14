@@ -214,6 +214,14 @@ def build_type(name: str, raw: Any) -> TypeSpec:
             fields = {"key": FieldSpec("key", "str", False), **fields}
     if missing := [f for f in require if f not in fields]:
         raise ConfigError(f"type {name!r}: `require` names {missing[0]!r}, which the type does not declare")
+    for fname, want in require.items():
+        kind = fields[fname].kind
+        fits = (kind == "str" and isinstance(want, str)) or (kind == "bool" and isinstance(want, bool)) or (
+            kind in ("int", "float") and isinstance(want, (int, float)) and not isinstance(want, bool)
+            and (kind == "float" or isinstance(want, int)))
+        if not fits:
+            raise ConfigError(f"{name}.require.{fname}: {want!r} is not a {kind} value (quote text in the yaml, "
+                              f"e.g. \"{want}\")")
 
     return TypeSpec(name=name, fields=fields, template=bare, model=_model(name, fields), review=review,
                     scopes=tuple(scopes) if scopes else None, keyed=keyed,
@@ -276,7 +284,7 @@ def check(spec: TypeSpec, fields: Any) -> dict[str, Any]:
     for name, want in spec.require.items():
         got = payload.get(name)
         same = (got.strip().casefold() == want.strip().casefold() if isinstance(got, str) and isinstance(want, str)
-                else got == want and type(got) is type(want))
+                else got == want and isinstance(got, bool) == isinstance(want, bool))
         if not same:
             raise ValidationError(f"{spec.name}: {name} must be {want!r} (got {'nothing' if got is None else repr(got)})")
     content = payload["content"] if spec.template is None else render(spec, payload)

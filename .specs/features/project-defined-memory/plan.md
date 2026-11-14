@@ -179,6 +179,8 @@ A confirmed fix from work orders is written without a chat model call, with ever
     - `outcome: "not solved"` → error naming `outcome`, `solved` and `not solved`; `"Solved"` → accepted; `" solved "` → accepted; `"solved?"` → error (strong case: a containment match would let it through)
 27. IF a `require`d field is optional and absent THEN `add` SHALL raise `ValidationError` naming it
 28. IF `require` names a field the type does not declare THEN `Memory(...)` SHALL raise `ConfigError` naming the field and the type
+37. IF a `require` value's type does not fit its field (text for `str`, a boolean for `bool`, a number for `int` / `float`, none for a list) THEN `Memory(...)` SHALL raise `ConfigError` naming `<type>.require.<field>` (appended after the Verifier's finding 2)
+    - `require: {code: 123}` on `code: str` → error; `require: {ok: yes}` (a YAML boolean) on `ok: str` → error; `require: {code: "123"}` → accepted
 
 ### S5: machine_fact is keyed, so an unknown key is refused (P1)
 
