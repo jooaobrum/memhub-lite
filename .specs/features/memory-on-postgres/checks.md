@@ -162,7 +162,7 @@ Proof: `uv run pytest tests/test_conftest.py -k "postgres_fixture_rule"`
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none
-- **Boundary:** none yet
-- **Abandoned:** none
+- **Dispatched:** Verifier at `24dcf3f` (2026-11-14); no screens sub-agent - no capture
+- **Boundary:** C1-C33 closed at `24dcf3f`; `check_proofs.py` 35 pass, 0 fail
+- **Abandoned:** `[dependency-groups]` in pyproject - the local uv 0.4.20 ignores it; dev tools are under `[tool.uv] dev-dependencies`
 - **Walked:** n/a - no screen
