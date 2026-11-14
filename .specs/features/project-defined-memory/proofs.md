@@ -1,6 +1,6 @@
 # project-defined-memory proofs
 
-**HEAD**: a76bed7
+**HEAD**: 52d5f82
 **Tree**: clean
 **Result**: 39 pass, 0 fail; mutations 4 killed, 0 not
 

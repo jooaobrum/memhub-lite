@@ -32,6 +32,24 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: C12/C13 test_store.py (tests)
 - last seen: 2026-11-14T17:52:33Z
 
+### L-004 - A rule with an 'else' branch (only scope, else user) needs an example on every branch, including the multi-member case that reaches the else.
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `schema` · harmful: 0
+- features: project-defined-memory
+- evidence: AC 17 (schema)
+- last seen: 2026-11-14T18:34:48Z
+
+### L-005 - A config value compared later to user data (require:) must be type-checked against its field at load, because YAML turns 123 and yes into int and bool.
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `config` · harmful: 0
+- features: project-defined-memory
+- evidence: AC 37 (config)
+- last seen: 2026-11-14T18:34:48Z
+
+### L-006 - When a criterion names a position in an error (steps.0.action), every example of that criterion asserts the full path, not only the field.
+- signal: `spec_precision_gap` · recurrence: 1 feature(s) · scope: `tests` · harmful: 0
+- features: project-defined-memory
+- evidence: tests/test_types.py:79 (tests)
+- last seen: 2026-11-14T18:34:48Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.
