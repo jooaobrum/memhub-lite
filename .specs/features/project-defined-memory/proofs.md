@@ -1,8 +1,8 @@
 # project-defined-memory proofs
 
-**HEAD**: 61c5b27
+**HEAD**: a76bed7
 **Tree**: clean
-**Result**: 38 pass, 0 fail; mutations 0 killed, 0 not
+**Result**: 39 pass, 0 fail; mutations 4 killed, 0 not
 
 | Check | Proof | Ran | Passed | Result |
 | --- | --- | --- | --- | --- |
@@ -22,7 +22,7 @@
 | C14 | `uv run pytest tests/test_project.py -k "unknown_field_type"` | 4 | 4 | pass |
 | C15 | `uv run pytest tests/test_project.py -k "option_value_rules"` | 5 | 5 | pass |
 | C16 | `uv run pytest tests/test_types.py -k "direct_add_fix"` | 1 | 1 | pass |
-| C17 | `uv run pytest tests/test_types.py -k "default_scope"` | 1 | 1 | pass |
+| C17 | `uv run pytest tests/test_types.py -k "default_scope"` | 2 | 2 | pass |
 | C18 | `uv run pytest tests/test_types.py -k "scope_not_allowed"` | 1 | 1 | pass |
 | C19 | `uv run pytest tests/test_types.py -k "object_list_rule"` | 4 | 4 | pass |
 | C20 | `uv run pytest tests/test_types.py -k "str_list_rule"` | 1 | 1 | pass |
@@ -34,6 +34,7 @@
 | C26 | `uv run pytest tests/test_types.py -k "require_match"` | 1 | 1 | pass |
 | C27 | `uv run pytest tests/test_types.py -k "require_absent_optional"` | 1 | 1 | pass |
 | C28 | `uv run pytest tests/test_project.py -k "require_undeclared_field"` | 1 | 1 | pass |
+| C37 | `uv run pytest tests/test_project.py -k "require_value_type"` | 5 | 5 | pass |
 | C29 | `uv run pytest tests/test_types.py -k "keyed_machine_fact"` | 1 | 1 | pass |
 | C30 | `uv run pytest tests/test_types.py -k "keyed_unknown_or_missing_key"` | 1 | 1 | pass |
 | C31 | `uv run pytest tests/test_project.py -k "keyed_config_rules"` | 3 | 3 | pass |
@@ -44,3 +45,12 @@
 | C36 | `uv run pytest tests/test_project.py -k "maintenance_example_shipped"` | 1 | 1 | pass |
 | Build | `uv run ruff check src tests` | - | - | pass |
 | Build | `uv run python -m compileall -q src` | - | - | pass |
+
+## Mutations
+
+| Mutation | Location | Killed |
+| --- | --- | --- |
+| C26 require match equality -> containment | `src/memhub_lite/schema.py:286` | yes |
+| C17 default scope: only scope -> first listed scope | `src/memhub_lite/memory.py:182` | yes |
+| C9 [...] section dropped when one field empty -> only when all empty | `src/memhub_lite/schema.py:313` | yes |
+| C16 object item rendered in declared order -> reversed | `src/memhub_lite/schema.py:300` | yes |

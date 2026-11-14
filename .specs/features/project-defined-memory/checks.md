@@ -170,6 +170,6 @@ Proof: `uv run pytest tests/test_project.py -k "maintenance_example_shipped"`
 
 - **Settled mid-build:** none
 - **Dispatched:** Verifier at `91dfa6a` (2026-11-14), returned: FAIL, 3 findings (1 mutation of 4 not killed); no screens sub-agent - no capture
-- **Boundary:** C1-C36 closed at `61c5b27`; `check_proofs.py` 38 pass, 0 fail
+- **Boundary:** C1-C37 closed at `a76bed7`; `check_proofs.py` 39 pass, 0 fail; mutations 4 killed, 0 not
 - **Abandoned:** none
 - **Walked:** n/a - no screen
