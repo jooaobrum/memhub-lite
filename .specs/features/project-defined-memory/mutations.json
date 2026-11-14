@@ -1,0 +1,22 @@
+[
+  {"file": "src/memhub_lite/schema.py",
+   "old": "same = (got.strip().casefold() == want.strip().casefold() if",
+   "new": "same = (want.strip().casefold() in got.strip().casefold() if",
+   "proof": "uv run pytest tests/test_types.py -k \"require_match\"",
+   "label": "C26 require match equality -> containment"},
+  {"file": "src/memhub_lite/memory.py",
+   "old": "scope = spec.scopes[0] if spec.scopes and len(spec.scopes) == 1 else \"user\"",
+   "new": "scope = spec.scopes[0] if spec.scopes else \"user\"",
+   "proof": "uv run pytest tests/test_types.py -k \"default_scope\"",
+   "label": "C17 default scope: only scope -> first listed scope"},
+  {"file": "src/memhub_lite/schema.py",
+   "old": "if optional and any(n and not texts[n] for _, n, _, _ in Formatter().parse(text)):",
+   "new": "if optional and all(n and not texts[n] for _, n, _, _ in Formatter().parse(text)):",
+   "proof": "uv run pytest tests/test_project.py -k \"template_type\"",
+   "label": "C9 [...] section dropped when one field empty -> only when all empty"},
+  {"file": "src/memhub_lite/schema.py",
+   "old": "return \"; \".join(\" -> \".join(str(item[n]) for n, _, _ in f.items if item.get(n) not in (None, \"\"))",
+   "new": "return \"; \".join(\" -> \".join(str(item[n]) for n, _, _ in reversed(f.items) if item.get(n) not in (None, \"\"))",
+   "proof": "uv run pytest tests/test_types.py -k \"direct_add_fix\"",
+   "label": "C16 object item rendered in declared order -> reversed"}
+]
