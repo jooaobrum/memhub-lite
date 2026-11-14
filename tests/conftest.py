@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from fakes import DuckPool, FakeChatModel, FakeEmbeddings
+from pg import drop_prefix, new_prefix, postgres_dsn
+
+DIMS = 16
+
+
+@pytest.fixture(scope="session")
+def dsn():
+    url, stop = postgres_dsn(os.environ)
+    yield url
+    stop()
+
+
+@pytest.fixture
+def prefix(dsn):
+    p = new_prefix()
+    yield p
+    drop_prefix(dsn, p)
+
+
+@pytest.fixture
+def pool(dsn):
+    p = DuckPool(dsn)
+    yield p
+    p.close()
+
+
+@pytest.fixture
+def emb():
+    return FakeEmbeddings(dims=DIMS)
+
+
+@pytest.fixture
+def llm():
+    return FakeChatModel()
+
+
+@pytest.fixture
+def cfg(prefix):
+    return {"table_prefix": prefix, "embedding_dim": DIMS}
+
+
+@pytest.fixture
+def mem(pool, llm, emb, cfg):
+    from memhub_lite import Memory
+
+    return Memory(db=pool, llm=llm, embedder=emb, config=cfg)
+
+
+@pytest.fixture
+def m(mem):
+    return mem.scope(workspace_id="plant-a", user_id="tech-42", run_id="ticket-881", agent_id="agent-1")
