@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "promote_threshold": 2,
+  "window_days": 45,
+  "quarantine_threshold": 2,
+  "next_id": 4,
+  "lessons": [
+    {
+      "id": "L-001",
+      "key": "surviving_mutant::a conditional index or ddl branch needs a test on each side of its bound e g embedding dim 2000 and 2001 not only the default size the fixtures use",
+      "text": "A conditional index or DDL branch needs a test on each side of its bound (e.g. embedding_dim 2000 and 2001), not only the default size the fixtures use.",
+      "signal": "surviving_mutant",
+      "scope": "store",
+      "status": "candidate",
+      "features": [
+        "memory-on-postgres"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C3: store.py HNSW bound (store)"
+      ],
+      "created": "2026-11-14T17:52:33Z",
+      "last_seen": "2026-11-14T17:52:33Z"
+    },
+    {
+      "id": "L-002",
+      "key": "surviving_mutant::layered settings precedence needs a case where two layers set sibling keys under one nested parent top level overrides cannot catch a shallow merge",
+      "text": "Layered settings precedence needs a case where two layers set sibling keys under one nested parent; top-level overrides cannot catch a shallow merge.",
+      "signal": "surviving_mutant",
+      "scope": "config",
+      "status": "candidate",
+      "features": [
+        "memory-on-postgres"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C27: config.py _merge (config)"
+      ],
+      "created": "2026-11-14T17:52:33Z",
+      "last_seen": "2026-11-14T17:52:33Z"
+    },
+    {
+      "id": "L-003",
+      "key": "spec_precision_gap::assert an error message by its phrase schema version 2 never by a bare digit that random ids or prefixes in the same message can also contain",
+      "text": "Assert an error message by its phrase (\"schema version 2\"), never by a bare digit that random ids or prefixes in the same message can also contain.",
+      "signal": "spec_precision_gap",
+      "scope": "tests",
+      "status": "candidate",
+      "features": [
+        "memory-on-postgres"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C12/C13 test_store.py (tests)"
+      ],
+      "created": "2026-11-14T17:52:33Z",
+      "last_seen": "2026-11-14T17:52:33Z"
+    }
+  ]
+}

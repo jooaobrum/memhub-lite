@@ -1,6 +1,6 @@
 # memory-on-postgres proofs
 
-**HEAD**: 10ff5d8
+**HEAD**: c50b9ef
 **Tree**: clean
 **Result**: 35 pass, 0 fail; mutations 3 killed, 0 not
 
