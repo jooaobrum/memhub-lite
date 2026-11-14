@@ -1,14 +1,14 @@
 # memory-on-postgres proofs
 
-**HEAD**: 0aee8b9
+**HEAD**: 10ff5d8
 **Tree**: clean
-**Result**: 35 pass, 0 fail; mutations 1 killed, 2 not
+**Result**: 35 pass, 0 fail; mutations 3 killed, 0 not
 
 | Check | Proof | Ran | Passed | Result |
 | --- | --- | --- | --- | --- |
 | C1 | `uv run pytest tests/test_packaging.py -k "clean_install_exports_and_three_dependencies"` | 1 | 1 | pass |
 | C2 | `uv run pytest tests/test_packaging.py -k "no_forbidden_modules_after_calls"` | 1 | 1 | pass |
-| C3 | `uv run pytest tests/test_store.py -k "bootstrap_creates_tables_indexes_and_version"` | 1 | 1 | pass |
+| C3 | `uv run pytest tests/test_store.py -k "bootstrap_creates_tables_indexes_and_version"` | 4 | 4 | pass |
 | C4 | `uv run pytest tests/test_store.py -k "bootstrap_twice_is_noop"` | 1 | 1 | pass |
 | C5 | `uv run pytest tests/test_store.py -k "concurrent_bootstrap"` | 1 | 1 | pass |
 | C6 | `uv run pytest tests/test_memory_api.py -k "db_type_check"` | 4 | 4 | pass |
@@ -32,7 +32,7 @@
 | C24 | `uv run pytest tests/test_memory_api.py -k "scope_required_ids"` | 1 | 1 | pass |
 | C25 | `uv run pytest tests/test_memory_api.py -k "unscoped_missing_id_no_sql"` | 9 | 9 | pass |
 | C26 | `uv run pytest tests/test_memory_api.py -k "unscoped_equals_scoped"` | 1 | 1 | pass |
-| C27 | `uv run pytest tests/test_config.py -k "layer_precedence"` | 1 | 1 | pass |
+| C27 | `uv run pytest tests/test_config.py -k "layer_precedence"` | 2 | 2 | pass |
 | C28 | `uv run pytest tests/test_config.py -k "env_nested_yaml_scalars"` | 1 | 1 | pass |
 | C29 | `uv run pytest tests/test_config.py -k "config_argument_forms"` | 1 | 1 | pass |
 | C30 | `uv run pytest tests/test_config.py -k "missing_config_path"` | 1 | 1 | pass |
@@ -46,6 +46,6 @@
 
 | Mutation | Location | Killed |
 | --- | --- | --- |
-| C3: HNSW guard bound 2000 -> 4000 (3072-dim bootstrap would fail) | `src/memhub_lite/store.py:131` | no |
-| C27: layer merge shallow - a higher layer's nested key drops lower siblings | `src/memhub_lite/config.py:105` | no |
+| C3: HNSW guard bound 2000 -> 4000 (3072-dim bootstrap would fail) | `src/memhub_lite/store.py:131` | yes |
+| C27: layer merge shallow - a higher layer's nested key drops lower siblings | `src/memhub_lite/config.py:105` | yes |
 | C12: newer-schema bound shifted by one (version 2 accepted) | `src/memhub_lite/store.py:92` | yes |
