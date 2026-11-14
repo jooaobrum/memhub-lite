@@ -1,0 +1,17 @@
+[
+  {"file": "src/memhub_lite/store.py",
+   "old": "if self.dims <= HNSW_MAX_DIMS:",
+   "new": "if self.dims <= HNSW_MAX_DIMS * 2:",
+   "proof": "uv run pytest tests/test_store.py -k \"bootstrap_creates_tables_indexes_and_version\"",
+   "label": "C3: HNSW guard bound 2000 -> 4000 (3072-dim bootstrap would fail)"},
+  {"file": "src/memhub_lite/config.py",
+   "old": "out[k] = _merge(out[k], v) if isinstance(v, Mapping) and isinstance(out.get(k), dict) else v",
+   "new": "out[k] = v",
+   "proof": "uv run pytest tests/test_config.py -k \"layer_precedence\"",
+   "label": "C27: layer merge shallow - a higher layer's nested key drops lower siblings"},
+  {"file": "src/memhub_lite/store.py",
+   "old": "if stored is not None and stored > SCHEMA_VERSION:",
+   "new": "if stored is not None and stored > SCHEMA_VERSION + 1:",
+   "proof": "uv run pytest tests/test_store.py -k \"newer_schema_refused\"",
+   "label": "C12: newer-schema bound shifted by one (version 2 accepted)"}
+]

@@ -1,8 +1,8 @@
 # memory-on-postgres proofs
 
-**HEAD**: 24dcf3f
+**HEAD**: 0aee8b9
 **Tree**: clean
-**Result**: 35 pass, 0 fail; mutations 0 killed, 0 not
+**Result**: 35 pass, 0 fail; mutations 1 killed, 2 not
 
 | Check | Proof | Ran | Passed | Result |
 | --- | --- | --- | --- | --- |
@@ -41,3 +41,11 @@
 | C33 | `uv run pytest tests/test_conftest.py -k "postgres_fixture_rule"` | 4 | 4 | pass |
 | Build | `uv run ruff check src tests` | - | - | pass |
 | Build | `uv run python -m compileall -q src` | - | - | pass |
+
+## Mutations
+
+| Mutation | Location | Killed |
+| --- | --- | --- |
+| C3: HNSW guard bound 2000 -> 4000 (3072-dim bootstrap would fail) | `src/memhub_lite/store.py:131` | no |
+| C27: layer merge shallow - a higher layer's nested key drops lower siblings | `src/memhub_lite/config.py:105` | no |
+| C12: newer-schema bound shifted by one (version 2 accepted) | `src/memhub_lite/store.py:92` | yes |
