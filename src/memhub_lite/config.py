@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,6 +17,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from memhub_lite.errors import ConfigError
+from memhub_lite.schema import TypeSpec, build_type
 
 PREFIX_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 DEFAULT_FILE = "memhub.yaml"
@@ -125,6 +127,29 @@ def _get(data: Mapping[str, Any], loc: tuple[Any, ...]) -> Any:
 def resolve(config: str | Path | Mapping[str, Any] | None = None,
             environ: Mapping[str, str] | None = None) -> Settings:
     """The settings for one `Memory`: `config` is a path, a dict (the code layer, AD-003) or None."""
+    return _validate(_layers(config, environ))
+
+
+def load(config: str | Path | Mapping[str, Any] | None = None,
+         environ: Mapping[str, str] | None = None) -> tuple[Settings, Project]:
+    """The settings and the project's memory.md. A relative `memory:` resolves against the memhub.yaml that set it,
+    else the working directory; memory.md's `review` sits just above memhub.yaml, which may not set it too."""
+    layers = _layers(config, environ)
+    yaml_name, yaml_layer = layers[0]
+    setter = next(((n, layer) for n, layer in reversed(layers) if "memory" in layer), None)
+    where = Path(str(setter[1]["memory"] if setter else Settings.model_fields["memory"].default)).expanduser()
+    if not where.is_absolute():
+        where = (Path(yaml_name).resolve().parent if setter and setter[0] == yaml_name else Path.cwd()) / where
+    project = read_project(where)
+    if project.review is not None:
+        if "review" in yaml_layer:
+            raise ConfigError(f"review is set in both {yaml_name} and {where}: keep one")
+        layers.insert(1, (str(where), {"review": project.review}))
+    return _validate(layers), project
+
+
+def _layers(config: str | Path | Mapping[str, Any] | None,
+            environ: Mapping[str, str] | None) -> list[tuple[str, dict[str, Any]]]:
     environ = os.environ if environ is None else environ
     code: dict[str, Any] = {}
     if isinstance(config, Mapping):
@@ -147,6 +172,10 @@ def resolve(config: str | Path | Mapping[str, Any] | None = None,
     for name, layer in layers:
         if bad := _unknown(Settings, layer):
             raise ConfigError(f"unknown setting {', '.join(bad)} in {name}")
+    return layers
+
+
+def _validate(layers: list[tuple[str, dict[str, Any]]]) -> Settings:
     merged: dict[str, Any] = {}
     for _, layer in layers:
         merged = _merge(merged, layer)
@@ -159,3 +188,88 @@ def resolve(config: str | Path | Mapping[str, Any] | None = None,
         source = next((n for n, layer in reversed(layers) if _has(layer, loc)), "defaults")
         value = _get(merged, loc) if _has(merged, loc) else None
         raise ConfigError(f"setting {key} = {value!r} from {source}: {err['msg']}") from None
+
+
+# --- memory.md: what the project remembers ---------------------------------------------------------------------
+
+FRONT_KEYS = ("types", "areas", "entities", "strict", "review")
+
+
+@dataclass
+class Project:
+    """memory.md as loaded: types, subjects, areas, `strict`, the project's `review` (None = not set there), and the
+    body as the extraction prompt."""
+
+    path: Path
+    types: dict[str, TypeSpec]
+    entities: dict[str, dict[str, bool]] = field(default_factory=dict)
+    areas: dict[str, str] = field(default_factory=dict)
+    strict: bool = False
+    review: str | None = None
+    prompt: str = ""
+
+
+def _split(text: str, path: Path) -> tuple[Any, str]:
+    lines = text.lstrip("﻿").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end is None:
+        raise ConfigError(f"{path}: the frontmatter opened with --- is never closed")
+    try:
+        front = yaml.safe_load("\n".join(lines[1:end]))
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: the frontmatter is not valid YAML: {exc}") from None
+    return front, "\n".join(lines[end + 1:])
+
+
+def _entities(raw: Any, path: Path) -> dict[str, dict[str, bool]]:
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: entities must map a subject type to isolate or tag")
+    out = {}
+    for name, mode in raw.items():
+        if mode in (None, "isolate"):
+            out[str(name)] = {"isolate": True, "require_filter": False}
+        elif mode == "tag":
+            out[str(name)] = {"isolate": False, "require_filter": False}
+        elif (isinstance(mode, dict) and set(mode) <= {"isolate", "require_filter"}
+              and all(isinstance(v, bool) for v in mode.values())):
+            out[str(name)] = {"isolate": mode.get("isolate", True), "require_filter": mode.get("require_filter", False)}
+        else:
+            raise ConfigError(f"{path}: entities.{name} = {mode!r}: use isolate, tag or "
+                              "{isolate: true/false, require_filter: true/false}")
+    return out
+
+
+def read_project(path: Path) -> Project:
+    """memory.md at `path`, or `ConfigError` naming the file and the key."""
+    if not path.is_file():
+        raise ConfigError(f"memory file not found: {path.resolve()}")
+    front, body = _split(path.read_text(encoding="utf-8"), path)
+    if front is None:
+        front = {}
+    if not isinstance(front, dict):
+        raise ConfigError(f"{path}: the frontmatter must be a mapping of keys, not a {type(front).__name__}")
+    if unknown := [k for k in front if k not in FRONT_KEYS]:
+        raise ConfigError(f"{path}: unknown key {unknown[0]!r} (allowed: {', '.join(FRONT_KEYS)})")
+    types = front.get("types")
+    if not types:
+        raise ConfigError(f"{path} declares no types: add a `types:` mapping to its frontmatter")
+    if not isinstance(types, dict):
+        raise ConfigError(f"{path}: types must be a mapping of type name to template or options")
+    areas = front.get("areas") or {}
+    if not isinstance(areas, dict):
+        raise ConfigError(f"{path}: areas must map an area id to its description")
+    for area, text in areas.items():
+        if text is not None and not isinstance(text, str):
+            raise ConfigError(f"{path}: areas.{area} must be a text description")
+    strict = front.get("strict", False)
+    if not isinstance(strict, bool):
+        raise ConfigError(f"{path}: strict must be true or false")
+    review = front.get("review")
+    if review is not None and review not in ("none", "workspace", "all"):
+        raise ConfigError(f"{path}: review = {review!r}: use none, workspace or all")
+    return Project(path=path, types={str(n): build_type(n, spec) for n, spec in types.items()},
+                   entities=_entities(front.get("entities") or {}, path),
+                   areas={str(a): t or "" for a, t in areas.items()}, strict=strict, review=review,
+                   prompt=body.strip())

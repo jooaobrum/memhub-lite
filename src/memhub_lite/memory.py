@@ -19,7 +19,8 @@ from typing import Any, Literal
 import psycopg
 from pydantic import BaseModel, Field
 
-from memhub_lite.config import Settings, resolve
+from memhub_lite import schema
+from memhub_lite.config import Project, Settings, load
 from memhub_lite.errors import ConfigError, MemhubError, NotFound, SchemaError, ValidationError
 from memhub_lite.store import Store
 
@@ -135,7 +136,9 @@ class Memory:
         _check_model("embedder", embedder, "embed_query")
         if judge is not None:
             _check_model("judge", judge, "with_structured_output")
-        self.settings: Settings = resolve(config)
+        self.settings: Settings
+        self.project: Project
+        self.settings, self.project = load(config)
         self.llm = llm
         self.embedder = embedder
         self.judge = judge if judge is not None else llm
@@ -149,40 +152,52 @@ class Memory:
 
     # --- writes -----------------------------------------------------------------------------------------------
 
-    def add(self, data: str | dict[str, Any], *, type: str | None = None, scope: str = "user",
+    def add(self, data: str | dict[str, Any], *, type: str | None = None, scope: str | None = None,
             workspace_id: Any = None, user_id: Any = None, run_id: Any = None, agent_id: Any = None,
             roles: Any = ()) -> WriteResult:
-        """A memory from a text or `{"content": text}`, with no chat model call. User scope is active at once;
-        a workspace memory waits as a candidate (`PENDING`)."""
+        """A memory from fields of a memory.md type (a text is `{"content": text}`, type `fact`), with no chat model
+        call. `scope=None` is the type's only scope, else user (AD-006). User scope is active at once; a workspace
+        memory waits as a candidate (`PENDING`)."""
         return self._add(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), data, type, scope)
 
-    def _add(self, ctx: CallContext, data: Any, type: str | None, scope: str) -> WriteResult:
+    def check_fields(self, type: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """`{"content", "payload"}` that `add` would store for these fields, or the `ValidationError` it would raise.
+        Saves nothing: no SQL, no model call, no ids needed."""
+        return schema.check(self._type(type), fields)
+
+    def _type(self, name: Any) -> schema.TypeSpec:
+        spec = self.project.types.get(name) if isinstance(name, str) else None
+        if spec is None:
+            raise ValidationError(f"unknown type {name!r}: {self.project.path.name} declares "
+                                  f"{', '.join(sorted(self.project.types))}")
+        return spec
+
+    def _add(self, ctx: CallContext, data: Any, type: str | None, scope: str | None) -> WriteResult:
         if isinstance(data, str):
-            content = data
-        elif isinstance(data, dict):
-            if extra := sorted(set(data) - {"content"}):
-                raise ValidationError(f"a {TEXT_TYPE} has only a 'content' field; got {', '.join(map(str, extra))}")
-            content = data.get("content")
-        else:
-            raise ValidationError(f"add takes a text or {{'content': text}}, not {data.__class__.__name__}")
-        if not isinstance(content, str) or not content.strip():
-            raise ValidationError("content must be a non-empty text")
-        if type not in (None, TEXT_TYPE):
-            raise ValidationError(f"unknown type {type!r}: only {TEXT_TYPE!r} exists until memory.md declares types")
+            data = {"content": data}
+        elif not isinstance(data, dict):
+            raise ValidationError(f"add takes a text or a fields mapping, not {data.__class__.__name__}")
+        spec = self._type(TEXT_TYPE if type is None else type)
+        if scope is None:
+            scope = spec.scopes[0] if spec.scopes and len(spec.scopes) == 1 else "user"
         if scope not in ("user", "workspace"):
             raise ValidationError(f"scope must be 'user' or 'workspace', not {scope!r}")
+        if spec.scopes and scope not in spec.scopes:
+            raise ValidationError(f"scope {scope!r} is not allowed for {spec.name} (allowed: {', '.join(spec.scopes)})")
+        checked = schema.check(spec, data)
+        content, payload = checked["content"], checked["payload"]
         vector = list(self.embedder.embed_query(content))
         if len(vector) != self.settings.embedding_dim:
             raise ConfigError(f"the embedder returned {len(vector)} dimensions but embedding_dim is "
                               f"{self.settings.embedding_dim}")
         status = "active" if scope == "user" else "candidate"
         memory_id = self.store.insert(
-            memory_id=str(uuid.uuid4()), version=1, type=TEXT_TYPE, scope=scope, workspace_id=ctx.workspace_id,
-            user_id=ctx.user_id, status=status, content=content, payload={"content": content}, embedding=vector,
+            memory_id=str(uuid.uuid4()), version=1, type=spec.name, scope=scope, workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id, status=status, content=content, payload=payload, embedding=vector,
             run_id=ctx.run_id, agent_id=ctx.agent_id, created_by=ctx.user_id,
         )
         event = "ADD" if status == "active" else "PENDING"
-        return WriteResult(events=[Event(id=memory_id, version=1, event=event, status=status, type=TEXT_TYPE,
+        return WriteResult(events=[Event(id=memory_id, version=1, event=event, status=status, type=spec.name,
                                          scope=scope, content=content)])
 
     # --- reads ------------------------------------------------------------------------------------------------
@@ -217,8 +232,11 @@ class ScopedMemory:
         self.memory = memory
         self.ctx = ctx
 
-    def add(self, data: str | dict[str, Any], *, type: str | None = None, scope: str = "user") -> WriteResult:
+    def add(self, data: str | dict[str, Any], *, type: str | None = None, scope: str | None = None) -> WriteResult:
         return self.memory._add(self.ctx, data, type, scope)
+
+    def check_fields(self, type: str, fields: dict[str, Any]) -> dict[str, Any]:
+        return self.memory.check_fields(type, fields)
 
     def get(self, id: Any) -> Record:
         return self.memory._get(self.ctx, id)

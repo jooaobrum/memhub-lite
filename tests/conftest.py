@@ -12,6 +12,14 @@ from fakes import DuckPool, FakeChatModel, FakeEmbeddings
 from pg import drop_prefix, new_prefix, postgres_dsn
 
 DIMS = 16
+FACT_MD = Path(__file__).parent / "fixtures" / "fact.md"
+MAINTENANCE = Path(__file__).resolve().parents[1] / "examples" / "maintenance" / "memory.md"
+
+
+@pytest.fixture(autouse=True)
+def project_file(monkeypatch):
+    """Every `Memory` needs a memory.md (F2): by default a project that declares only `fact: "{content}"`."""
+    monkeypatch.setenv("MEMHUB_MEMORY", str(FACT_MD))
 
 
 @pytest.fixture(scope="session")
