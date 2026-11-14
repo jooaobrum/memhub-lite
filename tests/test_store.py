@@ -56,6 +56,17 @@ def test_bootstrap_creates_tables_indexes_and_version(dsn, prefix, pool, llm, em
         _q(dsn, "DROP TABLE other_memory")
 
 
+@pytest.mark.parametrize("dims,hnsw", [(2000, True), (2001, False), (3072, False)])
+def test_bootstrap_creates_tables_indexes_and_version_hnsw_limit(dims, hnsw, dsn, prefix, pool, llm):
+    """HNSW only up to pgvector's 2,000-dimension limit; above it bootstrap, add and get still work (door 3)."""
+    mem = Memory(db=pool, llm=llm, embedder=FakeEmbeddings(dims), config={"table_prefix": prefix, "embedding_dim": dims})
+    defs = list(_indexes(dsn, prefix).values())
+    assert any("USING hnsw" in d for d in defs) is hnsw
+    assert len([d for d in defs if "USING gin" in d]) == 1
+    m = mem.scope(workspace_id="w", user_id="u", run_id="r")
+    assert m.get(m.add("wide vectors").events[0].id).content == "wide vectors"
+
+
 def test_bootstrap_twice_is_noop(dsn, prefix, pool, llm, emb, cfg):
     mem = Memory(db=pool, llm=llm, embedder=emb, config=cfg)
     mem.scope(workspace_id="w", user_id="u", run_id="r").add("first")
@@ -113,7 +124,8 @@ def test_newer_schema_refused(dsn, prefix, pool, llm, emb, cfg):
     before = _relations(dsn, prefix)
     with pytest.raises(SchemaError) as err:
         Memory(db=pool, llm=llm, embedder=emb, config=cfg)
-    assert "2" in str(err.value) and "1" in str(err.value)
+    msg = str(err.value)
+    assert "schema version 2" in msg and "up to version 1" in msg
     assert _meta(dsn, prefix)["schema_version"] == 2
     assert _relations(dsn, prefix) == before
     assert gin not in _indexes(dsn, prefix)
@@ -124,4 +136,5 @@ def test_embedding_dim_mismatch(dsn, prefix, pool, llm, cfg):
     Memory(db=pool, llm=llm, embedder=FakeEmbeddings(16), config=cfg)  # same dims: accepted
     with pytest.raises(SchemaError) as err:
         Memory(db=pool, llm=llm, embedder=FakeEmbeddings(1536), config={**cfg, "embedding_dim": 1536})
-    assert "16" in str(err.value) and "1536" in str(err.value)
+    msg = str(err.value)
+    assert "16-dimension" in msg and "is 1536" in msg

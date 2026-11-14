@@ -41,6 +41,14 @@ def test_layer_precedence(tmp_path, monkeypatch):
     assert resolve({"table_prefix": "c"}).table_prefix == "c"
 
 
+def test_layer_precedence_keeps_nested_siblings(tmp_path, monkeypatch):
+    (tmp_path / "memhub.yaml").write_text("reconcile:\n  judge_band: [0.7, 0.9]\nsearch:\n  hybrid: false\n")
+    monkeypatch.setenv("MEMHUB_RECONCILE__DUPLICATE", "0.95")
+    s = resolve({"search": {"min_similarity": 0.5}})
+    assert s.reconcile.judge_band == (0.7, 0.9) and s.reconcile.duplicate == 0.95
+    assert s.search.hybrid is False and s.search.min_similarity == 0.5
+
+
 def test_env_nested_yaml_scalars(monkeypatch):
     monkeypatch.setenv("MEMHUB_RECONCILE__DUPLICATE", "0.9")
     monkeypatch.setenv("MEMHUB_EMBEDDING_DIM", "16")
