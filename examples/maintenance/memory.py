@@ -68,8 +68,11 @@ def azure_models(credential: Any) -> tuple[Any, Any]:  # pragma: no cover - need
     from langchain_openai import AzureChatOpenAI, AzureOpenAIEmbeddings
 
     token = get_bearer_token_provider(credential, OPENAI_SCOPE)
+    # a reasoning deployment (gpt-5.x / gpt-6.x, e.g. gpt-5.6-luna) refuses `temperature` and, for the agent's tool
+    # calls, needs the Responses API: CHAT_REASONING=1 (memhub reroutes its own calls by itself)
+    reasoning = os.environ.get("CHAT_REASONING") == "1"
     llm = AzureChatOpenAI(azure_deployment=os.environ["CHAT_DEPLOYMENT"], azure_ad_token_provider=token,
-                          temperature=0)
+                          **({"use_responses_api": True} if reasoning else {"temperature": 0}))
     embedder = AzureOpenAIEmbeddings(azure_deployment=os.environ["EMBEDDING_DEPLOYMENT"], azure_ad_token_provider=token)
     return llm, embedder
 

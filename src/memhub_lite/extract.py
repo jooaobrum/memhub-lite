@@ -42,24 +42,34 @@ _RESPONSES: set[int] = set()  # models whose function tools work only through th
 
 
 class _Routed:
-    """A call that first goes the model's usual way; a reasoning model whose Chat Completions endpoint refuses function
-    tools (HTTP 400 naming `/v1/responses`, e.g. gpt-5.6-luna) is asked once more through the Responses API, and from
-    then on directly (`use_responses_api` on a copy of the app's model; the model itself is not changed)."""
+    """A call that first goes the model's usual way. A model that can use the Responses API (LangChain's OpenAI and
+    Azure OpenAI models: `use_responses_api`) and answers HTTP 400 - a reasoning model whose Chat Completions endpoint
+    refuses function tools, e.g. gpt-5.6-luna, whatever the provider's wording - is asked once more through the
+    Responses API on a copy of the app's model (never changed); when that works, the model goes that way from then on.
+    When it fails too (an Azure api_version without the Responses API, a request bad either way), the first error is
+    raised."""
 
     def __init__(self, llm: Any, build: Any) -> None:
         self.llm, self.build = llm, build
 
+    def _via_responses(self) -> Any:
+        return self.build(self.llm.model_copy(update={"use_responses_api": True}))
+
     def invoke(self, *args: Any, **kwargs: Any) -> Any:
-        if id(self.llm) not in _RESPONSES:
+        if id(self.llm) in _RESPONSES:
+            return self._via_responses().invoke(*args, **kwargs)
+        try:
+            return self.build(self.llm).invoke(*args, **kwargs)
+        except Exception as exc:
+            if not (getattr(exc, "status_code", None) == 400 and getattr(self.llm, "use_responses_api", True) is not True
+                    and callable(getattr(self.llm, "model_copy", None))):
+                raise
             try:
-                return self.build(self.llm).invoke(*args, **kwargs)
-            except Exception as exc:
-                if not (getattr(exc, "status_code", None) == 400 and "responses" in str(exc).lower()
-                        and getattr(self.llm, "use_responses_api", True) is not True
-                        and callable(getattr(self.llm, "model_copy", None))):
-                    raise
-                _RESPONSES.add(id(self.llm))
-        return self.build(self.llm.model_copy(update={"use_responses_api": True})).invoke(*args, **kwargs)
+                out = self._via_responses().invoke(*args, **kwargs)
+            except Exception:  # noqa: BLE001 - the Responses API did not help: the model's own error is the answer
+                raise exc from None
+            _RESPONSES.add(id(self.llm))
+            return out
 
 
 def structured(llm: Any, schema: Any) -> Any:

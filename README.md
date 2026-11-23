@@ -68,10 +68,13 @@ mem = Memory(db=pool, llm=AzureChatOpenAI(azure_deployment="gpt-4o", azure_ad_to
 ```
 
 The app installs `azure-identity`, `langchain-openai` and `psycopg-pool` itself. Pass the models as they are: memhub
-asks for structured output by function calling (OpenAI's default strict json_schema mode refuses its free-form fields). A
-reasoning model whose Chat Completions endpoint refuses function tools (e.g. `gpt-5.6-luna`) is asked through the
-Responses API instead, on a copy of your model. An agent you build on such a model yourself (deepagents) needs
-`ChatOpenAI(model=..., use_responses_api=True)`.
+asks for structured output by function calling (OpenAI's default strict json_schema mode refuses its free-form fields).
+
+A reasoning deployment (`gpt-5.x` / `gpt-6.x`, e.g. `gpt-5.6-luna`) refuses function tools on Chat Completions: memhub
+then asks its own calls through the Responses API, on a copy of your `AzureChatOpenAI` / `ChatOpenAI`, and keeps that
+route. Use an `api_version` that has the Responses API (else Azure's error is raised as is). Two things stay yours:
+create the model without `temperature` (such models refuse it), and, for an agent you build on it (deepagents), with
+`use_responses_api=True`. `examples/maintenance/memory.py` does both when `CHAT_REASONING=1`.
 
 ## memory.md reference
 

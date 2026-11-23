@@ -257,11 +257,12 @@ class _Reasoning:
 
     use_responses_api = None
 
-    def __init__(self, via: bool = False, log: list | None = None, message: str = "use /v1/responses") -> None:
-        self.via, self.log, self.message = via, [] if log is None else log, message
+    def __init__(self, via: bool = False, log: list | None = None, message: str = "use /v1/responses",
+                 responses_ok: bool = True) -> None:
+        self.via, self.log, self.message, self.responses_ok = via, [] if log is None else log, message, responses_ok
 
     def model_copy(self, update):
-        return _Reasoning(update["use_responses_api"], self.log, self.message)
+        return _Reasoning(update["use_responses_api"], self.log, self.message, self.responses_ok)
 
     def with_structured_output(self, schema, method=None):
         return self
@@ -273,6 +274,8 @@ class _Reasoning:
         self.log.append(self.via)
         if not self.via:
             raise _Refused(f"Function tools with reasoning_effort are not supported: {self.message}")
+        if not self.responses_ok:
+            raise _Refused("Responses API not available for this api-version")
         return "answer"
 
 
@@ -283,6 +286,56 @@ def test_function_tools_routed_through_the_responses_api():
     assert structured(llm, LineAnswer).invoke("x") == "answer" and llm.log == [False, True]
     assert structured(llm, LineAnswer).invoke("x") == "answer" and llm.log == [False, True, True]
     assert with_tools(llm, []).invoke("x") == "answer"
-    other = _Reasoning(message="something else")
-    with pytest.raises(_Refused):  # any other refusal is the caller's
-        structured(other, LineAnswer).invoke("x")
+    azure = _Reasoning(message="tools are not supported with reasoning for this deployment")  # other wording
+    assert structured(azure, LineAnswer).invoke("x") == "answer" and azure.log == [False, True]
+    old = _Reasoning(responses_ok=False)  # no Responses API (an older Azure api_version): the model's own error
+    with pytest.raises(_Refused, match="reasoning_effort"):
+        structured(old, LineAnswer).invoke("x")
+    with pytest.raises(_Refused, match="reasoning_effort"):  # not remembered: still the usual way first
+        structured(old, LineAnswer).invoke("x")
+    assert old.log == [False, True, False, True]
+
+
+def _azure(responses: bool):
+    """An `AzureChatOpenAI` as the app creates it, on a fake Azure endpoint: Chat Completions refuses tools for a
+    reasoning deployment (Azure's own wording); the Responses API answers, or is missing (an older api-version)."""
+    import json
+
+    import httpx
+    from langchain_openai import AzureChatOpenAI
+
+    paths: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        if req.url.path.endswith("/chat/completions"):
+            return httpx.Response(400, json={"error": {"code": "BadRequest",
+                                                       "message": "Tools are not supported with reasoning."}})
+        if "responses" in req.url.path and responses:
+            arguments = json.dumps({"memory": {"type": "fact", "fields": {"content": "x"}, "quote": "x"}})
+            return httpx.Response(200, json={
+                "id": "resp_1", "object": "response", "created_at": 0, "model": "gpt-5.6-luna", "status": "completed",
+                "parallel_tool_calls": True, "tool_choice": "auto", "tools": [],
+                "output": [{"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "LineAnswer",
+                            "status": "completed", "arguments": arguments}],
+                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2,
+                          "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}}})
+        return httpx.Response(404, json={"error": {"code": "NotFound", "message": "Resource not found"}})
+
+    llm = AzureChatOpenAI(azure_endpoint="https://fab.openai.azure.com", api_key="x", api_version="2025-04-01-preview",
+                          azure_deployment="gpt-5.6-luna", max_retries=0,
+                          http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    return llm, paths
+
+
+def test_azure_reasoning_deployment_answered_through_the_responses_api():
+    """AzureChatOpenAI passed as is: the refused Chat Completions call is answered through Azure's Responses API, then
+    every later call goes there directly; with no Responses API, Azure's own error is raised."""
+    from memhub_lite.extract import structured
+    llm, paths = _azure(responses=True)
+    assert structured(llm, LineAnswer).invoke([("human", "a")]).memory.quote == "x"
+    assert structured(llm, LineAnswer).invoke([("human", "b")]).memory.quote == "x"
+    assert paths == ["/openai/deployments/gpt-5.6-luna/chat/completions", "/openai/responses", "/openai/responses"]
+    old, _ = _azure(responses=False)
+    with pytest.raises(Exception, match="not supported with reasoning"):
+        structured(old, LineAnswer).invoke([("human", "a")])
