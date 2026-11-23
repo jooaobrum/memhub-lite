@@ -6,7 +6,12 @@ class MemhubError(Exception):
 
 
 class ValidationError(MemhubError, ValueError):
-    """A call memhub refuses before any database or model work: a missing id, a bad argument."""
+    """A call memhub refuses before any database or model work: a missing id, a bad argument. `code` says which
+    field rule failed (`require`, `unknown_key`, else `invalid_fields`): extraction drops carry it (F5)."""
+
+    def __init__(self, message: str, code: str = "invalid_fields"):
+        super().__init__(message)
+        self.code = code
 
 
 class ConfigError(MemhubError):
@@ -19,3 +24,7 @@ class SchemaError(MemhubError):
 
 class NotFound(MemhubError, LookupError):
     """No memory the caller may see has that id."""
+
+
+class Forbidden(MemhubError, PermissionError):
+    """The caller may see the memory but lacks the role to change it; the message names the role (AD-012)."""

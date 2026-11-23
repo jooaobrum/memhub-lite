@@ -1,0 +1,30 @@
+[
+ {
+  "file": "src/memhub_lite/search.py",
+  "old": "df[kw] / searchable <= MAX_DF}",
+  "new": "df[kw] / searchable < MAX_DF}",
+  "proof": "uv run pytest tests/test_search.py -k \"max_df_over_searchable_rows\"",
+  "label": "C6 max_df <= 0.5 -> < 0.5"
+ },
+ {
+  "file": "src/memhub_lite/filters.py",
+  "old": "(upper + timedelta(days=1), None) if whole_day",
+  "new": "(upper, None) if whole_day",
+  "proof": "uv run pytest tests/test_search.py -k \"observed_at_bounds\"",
+  "label": "C18 bare-date lte covers its whole day -> stops at midnight"
+ },
+ {
+  "file": "src/memhub_lite/store.py",
+  "old": "\"workspace_id = %s AND status = 'active' AND (scope = 'workspace' OR user_id = %s)\"",
+  "new": "\"workspace_id = %s AND status = 'active' AND (TRUE OR user_id = %s)\"",
+  "proof": "uv run pytest tests/test_search.py -k \"search_visibility\"",
+  "label": "C8 search sees only own user rows -> every user's rows"
+ },
+ {
+  "file": "src/memhub_lite/search.py",
+  "old": "if r[\"similarity\"] >= min_similarity]",
+  "new": "if r[\"similarity\"] > min_similarity]",
+  "proof": "uv run pytest tests/test_search.py -k \"min_similarity\"",
+  "label": "C7 vector hit at exactly min_similarity kept -> dropped"
+ }
+]

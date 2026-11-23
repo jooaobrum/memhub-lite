@@ -1,0 +1,44 @@
+[
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "and row[\"run_id\"] == new.run_id)",
+  "new": "and True)",
+  "proof": "uv run pytest tests/test_subjects.py -k \"different_run_overlap_not_compared\"",
+  "label": "C10 overlapping sets compared in one run only -> in any run"
+ },
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "if rows and rows[0][\"similarity\"] >= duplicate:",
+  "new": "if rows and rows[0][\"similarity\"] > duplicate:",
+  "proof": "uv run pytest tests/test_reconcile.py -k \"same_text_and_duplicate_threshold\"",
+  "label": "C8 duplicate at >= 0.92 -> > 0.92"
+ },
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "return str(row.get(\"created_by\") or \"\").startswith(PEOPLE)",
+  "new": "return False",
+  "proof": "uv run pytest tests/test_subjects.py -k \"person_slot_conflict\"",
+  "label": "C15 a person's slot conflicts -> is overwritten"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "replaces = d.action == \"update\" and not (t[\"status\"] == \"active\" and status == \"candidate\")",
+  "new": "replaces = d.action == \"update\"",
+  "proof": "uv run pytest tests/test_subjects.py -k \"update_routing\"",
+  "label": "C12 workspace UPDATE keeps the active version -> archives it"
+ },
+ {
+  "file": "src/memhub_lite/search.py",
+  "old": "general = _no_isolated(isolated)",
+  "new": "general = None",
+  "proof": "uv run pytest tests/test_subjects.py -k \"widen_tiers\"",
+  "label": "C17 general tier searched -> skipped"
+ },
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "return [*base, *(e for e in more if (e[\"type\"], e[\"id\"]) not in have)]",
+  "new": "return list(base)",
+  "proof": "uv run pytest tests/test_subjects.py -k \"same_run_superset_adds_subjects\"",
+  "label": "C9 same-run merge adds machines -> keeps the old set"
+ }
+]

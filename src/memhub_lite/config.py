@@ -42,6 +42,10 @@ class Search(_Strict):
     stopwords: list[str] = Field(default_factory=list)
 
 
+class Extraction(_Strict):
+    segment_max_user_turns: int = Field(10, ge=1, strict=True)
+
+
 class Settings(_Strict):
     memory: str = "./memory.md"
     table_prefix: str = Field("memhub", pattern=PREFIX_PATTERN)
@@ -50,6 +54,7 @@ class Settings(_Strict):
     roles: Roles = Field(default_factory=Roles)
     reconcile: Reconcile = Field(default_factory=Reconcile)
     search: Search = Field(default_factory=Search)
+    extraction: Extraction = Field(default_factory=Extraction)
 
 
 def _field_model(model: type[BaseModel], name: str) -> type[BaseModel] | None:

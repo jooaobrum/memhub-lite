@@ -160,7 +160,8 @@ def test_require_match(mm):
     raises(lambda: mm.add(fix(outcome="not solved"), type="fix"), "outcome", "'solved'", "'not solved'")
     raises(lambda: mm.add(fix(outcome="solved?"), type="fix"), "outcome")
     assert mm.add(fix(outcome="Solved"), type="fix").events[0].event == "PENDING"
-    assert mm.add(fix(outcome=" solved "), type="fix").events[0].event == "PENDING"
+    # accepted; F4 reconciles it into the same fix just written (same content, same subjects)
+    assert mm.add(fix(outcome=" solved "), type="fix").events[0].event == "MERGE"
 
 
 def test_require_absent_optional(tmp_path, pool, llm, emb, cfg):

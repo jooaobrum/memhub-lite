@@ -264,12 +264,14 @@ def test_unscoped_missing_id_no_sql(missing, method, pool, llm, emb, cfg):
 
 
 def test_unscoped_equals_scoped(mem):
-    scoped = mem.scope(**IDS)
+    # F4: the same text twice for one user is a MERGE, so the unscoped and the scoped write go to two users
+    other = {**IDS, "user_id": "tech-43"}
+    scoped = mem.scope(**other)
     a = mem.add(TEXT, **IDS)
     b = scoped.add(TEXT)
     assert a.events[0].model_dump(exclude={"id"}) == b.events[0].model_dump(exclude={"id"})
-    assert mem.get(b.events[0].id, **IDS) == scoped.get(b.events[0].id)
-    assert mem.history(a.events[0].id, **IDS) == scoped.history(a.events[0].id)
+    assert mem.get(b.events[0].id, **other) == scoped.get(b.events[0].id)
+    assert mem.history(b.events[0].id, **other) == scoped.history(b.events[0].id)
 
 
 def test_fake_models_are_the_ported_fakes(llm, emb):

@@ -18,13 +18,25 @@ from psycopg import pq
 
 
 class FakeEmbeddings:
+    """`pinned` maps a text to the vector it embeds to, so a test can set a similarity exactly (see `at`)."""
+
     def __init__(self, dims: int = 16):
         self.dims = dims
         self.calls = 0
+        self.pinned: dict[str, list[float]] = {}
 
     def embed_query(self, text: str) -> list[float]:
         self.calls += 1
-        return self._vec(text)
+        return self.pinned.get(text) or self._vec(text)
+
+    def at(self, similarity: float) -> list[float]:
+        """A unit vector whose cosine similarity to `axis()` is `similarity`."""
+        vec = [0.0] * self.dims
+        vec[0], vec[1] = similarity, math.sqrt(max(0.0, 1 - similarity * similarity))
+        return vec
+
+    def axis(self) -> list[float]:
+        return self.at(1.0)
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         self.calls += len(texts)
@@ -43,16 +55,23 @@ class FakeChatModel:
     def __init__(self, queue: list[Any] | None = None):
         self.queue = list(queue or [])
         self.calls = 0
+        self.invokes = 0  # model calls only (`calls` also counts with_structured_output)
+        self.prompts: list[Any] = []
 
     def with_structured_output(self, schema: Any, **_kwargs: Any) -> FakeChatModel:
         self.calls += 1
         return self
 
-    def invoke(self, *_args: Any, **_kwargs: Any) -> Any:
+    def invoke(self, *args: Any, **_kwargs: Any) -> Any:
         self.calls += 1
+        self.invokes += 1
+        self.prompts.append(args[0] if args else None)
         if not self.queue:
             raise AssertionError("FakeChatModel queue exhausted")
-        return self.queue.pop(0)
+        out = self.queue.pop(0)
+        if isinstance(out, BaseException):
+            raise out
+        return out
 
 
 class DuckPool:

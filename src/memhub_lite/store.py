@@ -17,6 +17,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from memhub_lite.errors import SchemaError
+from memhub_lite.filters import AnyOf, EntityIs, Node
 
 SCHEMA_VERSION = 1
 HNSW_MAX_DIMS = 2000  # pgvector's HNSW limit for `vector`
@@ -135,21 +136,33 @@ class Store:
 
     # --- rows -------------------------------------------------------------------------------------------------
 
-    def insert(self, *, memory_id: str, version: int, type: str, scope: str, workspace_id: str, user_id: str,
-               status: str, content: str, payload: dict[str, Any], embedding: list[float], run_id: str,
-               agent_id: str | None, created_by: str, entities: list | None = None, areas: list | None = None,
-               evidence: list | None = None) -> str:
+    def insert(self, **row: Any) -> str:
         """Write one version row; returns its `memory_id`."""
-        vector = "[" + ",".join(repr(float(x)) for x in embedding) + "]"
         with self.tx() as cur:
-            cur.execute(self._sql(
-                "INSERT INTO {memory} (id, memory_id, version, type, scope, workspace_id, user_id, status, content, "
-                "payload, entities, areas, evidence, embedding, run_id, agent_id, created_by) VALUES (%s, %s, %s, %s, "
-                "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s)"),
-                (uuid.uuid4(), memory_id, version, type, scope, workspace_id, user_id, status, content,
-                 json.dumps(payload), json.dumps(entities or []), list(areas or []), json.dumps(evidence or []),
-                 vector, run_id, agent_id, created_by))
-        return str(memory_id)
+            self._insert(cur, row)
+        return str(row["memory_id"])
+
+    def _insert(self, cur: psycopg.Cursor, row: dict[str, Any]) -> None:
+        cols = ["id", "memory_id", "version", "type", "scope", "workspace_id", "user_id", "status", "content",
+                "payload", "entities", "areas", "evidence", "embedding", "run_id", "agent_id", "created_by"]
+        values = [uuid.uuid4(), row["memory_id"], row["version"], row["type"], row["scope"], row["workspace_id"],
+                  row["user_id"], row["status"], row["content"], json.dumps(row["payload"]),
+                  json.dumps(row.get("entities") or []), list(row.get("areas") or []),
+                  json.dumps(row.get("evidence") or []), vector_text(row["embedding"]), row["run_id"],
+                  row.get("agent_id"), row["created_by"]]
+        if row.get("observed_at") is not None:
+            cols.append("observed_at")
+            values.append(row["observed_at"])
+        marks = ", ".join("%s::vector" if c == "embedding" else "%s" for c in cols)
+        cur.execute(self._sql("INSERT INTO {memory} (" + ", ".join(cols) + ") VALUES (" + marks + ")"), values)
+
+    def write(self, row: dict[str, Any], archive: Any = None) -> None:
+        """Insert a version and, in the same transaction, set the version row `archive` (its row id) to archived.
+        `UNIQUE (memory_id, version)` refuses a second writer of the same version."""
+        with self.tx() as cur:
+            if archive is not None:
+                cur.execute(self._sql("UPDATE {memory} SET status = 'archived' WHERE id = %s"), (archive,))
+            self._insert(cur, row)
 
     def _visible(self, extra: str) -> sql.Composed:
         return self._sql(
@@ -162,7 +175,135 @@ class Store:
                         (memory_id, workspace_id, user_id))
             return cur.fetchone()
 
-    def versions(self, memory_id: uuid.UUID, workspace_id: str, user_id: str) -> list[dict[str, Any]]:
+    def versions(self, memory_id: uuid.UUID, workspace_id: str, user_id: str, *,
+                 with_embedding: bool = False) -> list[dict[str, Any]]:
+        """Every version of a visible memory, oldest first (`id` is the row id, for `write(archive=)`)."""
+        cols = ", ".join(["id AS row_id", *READ_COLUMNS] + (["embedding::text AS embedding"] if with_embedding else []))
         with self.tx() as cur:
-            cur.execute(self._visible(" ORDER BY version"), (memory_id, workspace_id, user_id))
+            cur.execute(self._sql("SELECT " + cols + " FROM {memory} WHERE memory_id = %s AND workspace_id = %s "
+                                  "AND (scope = 'workspace' OR user_id = %s) ORDER BY version"),
+                        (memory_id, workspace_id, user_id))
+            rows = cur.fetchall()
+        for r in rows:
+            if "embedding" in r:
+                r["embedding"] = parse_vector(r["embedding"])
+        return rows
+
+    # --- search (F3) and subjects (F4) ------------------------------------------------------------------------
+
+    def _where(self, workspace_id: str, user_id: str, flt: Node | None, params: list[Any]) -> str:
+        """What a caller may find: active rows of the workspace, workspace scope or their own; and the filter."""
+        params.extend([workspace_id, user_id])
+        where = "workspace_id = %s AND status = 'active' AND (scope = 'workspace' OR user_id = %s)"
+        return where + (" AND " + flt.sql(params) if flt is not None else "")
+
+    def vector_leg(self, workspace_id: str, user_id: str, flt: Node | None, vector: list[float],
+                   limit: int) -> list[dict[str, Any]]:
+        params: list[Any] = [vector_text(vector)]
+        where = self._where(workspace_id, user_id, flt, params)
+        params.extend([vector_text(vector), limit])
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT " + ", ".join(READ_COLUMNS) + ", 1 - (embedding <=> %s::vector) AS "
+                                  "similarity FROM {memory} WHERE ") + sql.SQL(where)
+                        + sql.SQL(" ORDER BY embedding <=> %s::vector LIMIT %s"), params)
             return cur.fetchall()
+
+    def keyword_leg(self, workspace_id: str, user_id: str, flt: Node | None, vector: list[float],
+                    keywords: list[str]) -> tuple[list[dict[str, Any]], int]:
+        """The searchable rows whose folded content holds a keyword as a substring (whole tokens are the caller's
+        rule), and how many rows are searchable. Same WHERE as the vector leg; no index."""
+        count_params: list[Any] = []
+        where = self._where(workspace_id, user_id, flt, count_params)
+        params: list[Any] = [vector_text(vector)]
+        self._where(workspace_id, user_id, flt, params)
+        holds = " OR ".join(f"strpos({FOLDED_CONTENT}, %s) > 0" for _ in keywords)
+        for kw in keywords:
+            params.extend([COMBINING_MARKS, kw])
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT count(*) AS n FROM {memory} WHERE ") + sql.SQL(where), count_params)
+            count = cur.fetchone()["n"]
+            cur.execute(self._sql("SELECT " + ", ".join(READ_COLUMNS) + ", 1 - (embedding <=> %s::vector) AS "
+                                  "similarity FROM {memory} WHERE ") + sql.SQL(where + " AND (" + holds + ")"), params)
+            return cur.fetchall(), count
+
+    def co_subjects(self, workspace_id: str, user_id: str, subject: Node, isolated: list[str]) -> list[tuple[str, str]]:
+        """The isolated `(type, id)` carried by the subject's searchable memories, other than the subject's types."""
+        params: list[Any] = []
+        where = self._where(workspace_id, user_id, subject, params)
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT DISTINCT e->>'type' AS t, e->>'id' AS i FROM {memory}, "
+                                  "jsonb_array_elements(entities) e WHERE ") + sql.SQL(where), params)
+            pairs = [(r["t"], r["i"]) for r in cur.fetchall()]
+        own = _types_of(subject)
+        return sorted(p for p in pairs if p[0] in isolated and p[0] not in own)
+
+    # --- listing and writes (F3, F4) --------------------------------------------------------------------------
+
+    def current(self, workspace_id: str, user_id: str, flt: Node | None) -> list[dict[str, Any]]:
+        """Each visible memory's current version (its active one if any, else its newest) that passes `flt`, newest
+        `created_at` first. The filter runs on the current version only."""
+        params: list[Any] = [workspace_id, user_id]
+        where = flt.sql(params) if flt is not None else "TRUE"
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT * FROM (SELECT DISTINCT ON (memory_id) " + ", ".join(READ_COLUMNS)
+                                  + " FROM {memory} WHERE workspace_id = %s AND (scope = 'workspace' OR user_id = %s) "
+                                  "ORDER BY memory_id, (status = 'active') DESC, version DESC) current WHERE ")
+                        + sql.SQL(where) + sql.SQL(" ORDER BY created_at DESC"), params)
+            return cur.fetchall()
+
+    def peers(self, workspace_id: str, type: str, scope: str, owner: str | None,
+              vector: list[float]) -> list[dict[str, Any]]:
+        """F4 reconcile: the newest version of each memory of this workspace, type, scope (and user, for user scope)
+        whose newest status is active or candidate, nearest first, with `similarity`."""
+        params: list[Any] = [vector_text(vector), workspace_id, type, scope]
+        owner_sql = ""
+        if owner is not None:
+            owner_sql = " AND user_id = %s"
+            params.append(owner)
+        with self.tx() as cur:
+            cur.execute(self._sql(
+                "SELECT * FROM (SELECT DISTINCT ON (memory_id) id AS row_id, " + ", ".join(READ_COLUMNS)
+                + ", embedding::text AS embedding, 1 - (embedding <=> %s::vector) AS similarity FROM {memory} "
+                "WHERE workspace_id = %s AND type = %s AND scope = %s" + owner_sql
+                + " ORDER BY memory_id, version DESC) newest WHERE status IN ('active', 'candidate') "
+                "ORDER BY similarity DESC"), params)
+            rows = cur.fetchall()
+        for r in rows:
+            r["embedding"] = parse_vector(r["embedding"])
+        return rows
+
+    def archive(self, row_id: Any) -> None:
+        with self.tx() as cur:
+            cur.execute(self._sql("UPDATE {memory} SET status = 'archived' WHERE id = %s"), (row_id,))
+
+    def erase(self, memory_id: uuid.UUID) -> None:
+        with self.tx() as cur:
+            cur.execute(self._sql("DELETE FROM {memory} WHERE memory_id = %s"), (memory_id,))
+
+    def erase_user(self, workspace_id: str, user_id: str) -> int:
+        """Every user-scope row of this workspace and user (AD-014); the number of memories erased."""
+        with self.tx() as cur:
+            cur.execute(self._sql("DELETE FROM {memory} WHERE scope = 'user' AND workspace_id = %s AND user_id = %s "
+                                  "RETURNING memory_id"), (workspace_id, user_id))
+            return len({r["memory_id"] for r in cur.fetchall()})
+
+
+# Content folded in SQL as `search.fold` folds it (NFKD, combining marks removed, lower case).
+FOLDED_CONTENT = "replace(lower(regexp_replace(normalize(content, NFKD), %s, '', 'g')), 'ß', 'ss')"
+COMBINING_MARKS = "[\u0300-\u036f]"
+
+
+def vector_text(embedding: list[float]) -> str:
+    return "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+
+
+def parse_vector(text: str | None) -> list[float]:
+    return [float(x) for x in text.strip("[]").split(",")] if text else []
+
+
+def _types_of(node: Node) -> set[str]:
+    if isinstance(node, EntityIs):
+        return {node.type}
+    if isinstance(node, AnyOf):
+        return {t for p in node.parts for t in _types_of(p)}
+    return set()

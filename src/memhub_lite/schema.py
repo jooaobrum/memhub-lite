@@ -262,10 +262,11 @@ def check(spec: TypeSpec, fields: Any) -> dict[str, Any]:
         allowed = ", ".join(spec.keys)
         given = data.get("key")
         if given is None:
-            raise ValidationError(f"{spec.name}: key is required, one of: {allowed}")
+            raise ValidationError(f"{spec.name}: key is required, one of: {allowed}", "unknown_key")
         match = next((k for k in spec.keys if isinstance(given, str) and k.casefold() == given.strip().casefold()), None)
         if match is None:
-            raise ValidationError(f"{spec.name}: key {given!r} is not allowed (allowed keys: {allowed})")
+            raise ValidationError(f"{spec.name}: key {given!r} is not allowed (allowed keys: {allowed})",
+                                  "unknown_key")
         data["key"] = match
     try:
         payload = spec.model.model_validate(data).model_dump(by_alias=True, exclude_none=True)
@@ -286,7 +287,8 @@ def check(spec: TypeSpec, fields: Any) -> dict[str, Any]:
         same = (got.strip().casefold() == want.strip().casefold() if isinstance(got, str) and isinstance(want, str)
                 else got == want and isinstance(got, bool) == isinstance(want, bool))
         if not same:
-            raise ValidationError(f"{spec.name}: {name} must be {want!r} (got {'nothing' if got is None else repr(got)})")
+            raise ValidationError(f"{spec.name}: {name} must be {want!r} (got {'nothing' if got is None else repr(got)})",
+                                  "require")
     content = payload["content"] if spec.template is None else render(spec, payload)
     if not content.strip():
         raise ValidationError(f"{spec.name}: the content is empty")
