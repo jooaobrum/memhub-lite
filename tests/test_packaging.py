@@ -9,7 +9,7 @@ import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPORTS = ["Memory", "WriteResult", "Event", "Dropped", "Record", "MemhubError", "ValidationError", "ConfigError",
+EXPORTS = ["Memory", "WriteResult", "Event", "Dropped", "Record", "Hit", "MemhubError", "ValidationError", "ConfigError", "Forbidden",
            "SchemaError", "NotFound"]
 
 
@@ -17,7 +17,7 @@ def test_clean_install_exports_and_three_dependencies(tmp_path):
     venv = tmp_path / "venv"
     subprocess.run(["uv", "venv", "-q", str(venv)], check=True)
     py = venv / "bin" / "python"
-    subprocess.run(["uv", "pip", "install", "-q", "--python", str(py), str(ROOT)], check=True)
+    subprocess.run(["uv", "pip", "install", "-q", "--no-cache", "--python", str(py), str(ROOT)], check=True)
     script = textwrap.dedent(f"""
         import json, re
         from importlib.metadata import requires
@@ -68,3 +68,14 @@ def test_no_forbidden_modules_after_calls(dsn, prefix):
     out = subprocess.run([sys.executable, "-c", script], check=True, capture_output=True, text=True, env=env,
                          cwd=ROOT / "tests")
     assert json.loads(out.stdout) == []
+
+
+def test_stopwords_in_wheel(tmp_path):
+    """C43 (F3): the stopword lists ship as package data."""
+    import zipfile
+
+    subprocess.run(["uv", "build", "-q", "--wheel", "--out-dir", str(tmp_path), str(ROOT)], check=True)
+    wheel = next(tmp_path.glob("*.whl"))
+    names = set(zipfile.ZipFile(wheel).namelist())
+    assert {f"memhub_lite/stopwords/{lang}.txt" for lang in ("en", "fr", "it")} <= names
+    assert "memhub_lite/stopwords/pt.txt" not in names

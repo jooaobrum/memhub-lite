@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from fakes import DuckPool, FakeChatModel, FakeEmbeddings
 from pg import drop_prefix, new_prefix, postgres_dsn
+from seed import plant, pm  # noqa: F401 - fixtures for the F3-F5 tests
 
 DIMS = 16
 FACT_MD = Path(__file__).parent / "fixtures" / "fact.md"
