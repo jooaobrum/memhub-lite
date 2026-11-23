@@ -48,7 +48,7 @@ sequenceDiagram
 
 | Front | What changes |
 | --- | --- |
-| domain | "subject" = an entity of an `isolate` type. Its id is normalised by `subject_id` (trimmed, upper case, each space and `_` → `-`) on `add` / `propose` / `infer` `entities=`, on extracted entities, in entity filters of an isolate type (`search`, `get_all`), and when a page is read. Today ids are stored as given, so `p-101` and `P-101` are two machines |
+| domain | "subject" = an entity of an `isolate` type. Its id is normalised by `subject_id` (trimmed, upper case, each space and `_` → `-`) on `add` / `propose` / `infer` `entities=`, on extracted entities, in exact entity filters (`id` or `{in: [...]}`) of an isolate type (`search`, `get_all`), and when a page is read. `prefix` / `contains` filters are compared as given. Today ids are stored as given, so `p-101` and `P-101` are two machines |
 | domain | an entity may carry `role: "cause"` (already allowed by `_entities`). Pages read it; no migration |
 | stored data | nothing to migrate: rows stored before with a lower-case id are normalised when a page is read (they show on `P-101`), but an exact filter on `p-101` now looks for `P-101` |
 | stored data | F5 message evidence gains `"role"` (`user` / `assistant`) so a page can tell a user quote. Older evidence without `role` counts as the user's (as memhub) |
@@ -163,7 +163,7 @@ None - no route. `Memory.render` / `ScopedMemory.render` and the returned `Page`
 | `[inferred]` | an evidence entry with `"assertion": "inferred"`; nothing in memhub-lite writes it yet | the PRD does not define inferred; memhub's tag kept for #12 | n |
 | Tag precedence | reviewed > inferred > said > added | memhub AD-063 | n |
 | Model link | generic: a keyed fact whose key names an isolate entity type | the issue's `machine_fact` / `model` is the maintenance case of it | n |
-| Search filters | ids of isolate types normalised too | otherwise `filters={"entities": [{machine, "p-101"}]}` finds nothing after `add` normalised it | n |
+| Search filters | exact ids of isolate types normalised too; `prefix` / `contains` left as given (a partial id cannot be trimmed safely; Verifier finding 6) | otherwise `filters={"entities": [{machine, "p-101"}]}` finds nothing after `add` normalised it | n |
 | Section order inside a type | `observed_at`, then `created_at`, then memory id | deterministic, so the stamp is stable | n |
 
 **Open questions:** none - all resolved or logged above.

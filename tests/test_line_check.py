@@ -67,14 +67,23 @@ def test_quote_in_user_and_assistant_cites_the_user(project):
     assert [q.message_id for q in kept.quotes] == [ids(chat)[0]]
 
 
+def test_said_by_user_becomes_memory_ignoring_case_and_spacing(project):
+    chat = [{"role": "user", "content": SEAL_SAID}, {"role": "assistant", "content": SEAL_SAID}]
+    answer = {"memory": {**SEAL, "quote": "THE  Seal is a\nJOHN crane 2100"}}
+    (kept, reason), _ = run(project, [answer], chat=chat)
+    assert reason is None and [q.message_id for q in kept.quotes] == [ids(chat)[0]]
+
+
 def test_one_call_and_prompt(project):
     (kept, _), llm = run(project, [{"memory": SEAL}])
     assert kept is not None and llm.invokes == 1
     text = llm.prompts[0][0][1]
     assert text.startswith(project.prompt)
     assert f"The line: {SEAL_LINE}" in text
-    for name in ("fact", "fix", "machine_fact"):
-        assert f"\n- {name}: fields " in text
+    fields = {"fact": ["content"], "fix": ["symptom", "steps", "outcome"], "machine_fact": ["key", "value"]}
+    for name, names in fields.items():
+        line = next(ln for ln in text.splitlines() if ln.startswith(f"- {name}: fields "))
+        assert all(f'"{f}"' in line for f in names), line
     assert "keys: model, seal, bearing, coupling." in text
     assert 'require: {"outcome": "solved"}.' in text
     a, b = ids(CHAT)

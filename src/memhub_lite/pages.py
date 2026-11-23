@@ -188,7 +188,7 @@ def _pending(row: Row, ids: dict[str, str]) -> str:
     if row["status"] == "flag":
         return f"- [flag] {text}. Noted {day}."
     if (row.get("payload") or {}).get("_action") == "archive":
-        text = f"archive #{ids[str(row['memory_id'])]}: {text}"
+        text = f"archive #{ids.get(str(row['memory_id'])) or uuid.UUID(str(row['memory_id'])).hex[:8]}: {text}"
     return f"- [pending] {text}. Proposed {day}."
 
 
@@ -234,7 +234,7 @@ def build_page(project: Any, folder: Folder, where: Subject | str, rows: list[Ro
     if subject and units:
         head.append(f"units: {', '.join(units)}")
     waiting = [r for r in pending if (subject in subjects(r, isolated) if subject else not subjects(r, isolated))]
-    ids = short_ids([r["memory_id"] for r in [*own, *copied, *waiting]])
+    ids = short_ids([r["memory_id"] for r in [*own, *copied]])  # pending rows show no id: they never lengthen one
     rank = {name: i for i, name in enumerate(project.types)}
 
     def by_type(r: Row) -> tuple[Any, ...]:

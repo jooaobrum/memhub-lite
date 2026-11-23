@@ -2,6 +2,7 @@
 entities:
   machine: isolate
   model: isolate
+  cell: isolate         # after model in memory.md, before it alphabetically
   part: tag
 types:
   safety:

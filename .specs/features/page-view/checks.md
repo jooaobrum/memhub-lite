@@ -4,7 +4,7 @@ Mutations: 5
 Build: `uv run ruff check src tests examples`; `uv run python -m compileall -q src`
 Plan: `.specs/features/page-view/plan.md`
 
-18 checks in 7 slices · 7 one-way doors · 0 open
+19 checks in 7 slices · 7 one-way doors · 0 open
 
 ## Checks
 
@@ -75,6 +75,11 @@ Proof: `uv run pytest tests/test_pages.py -k "render_inputs"`
 
 **C18** - Rendering every page of a seeded folder makes 0 model calls and 0 embed calls, and the table's row count and newest `created_at` are unchanged (AC 16)
 Proof: `uv run pytest tests/test_pages.py -k "render_reads_only"`
+
+### Appended after verification
+
+**C19** - A pending candidate whose memory id shares its first 8 hex with an active line leaves that line's `#cccccccc` and the page stamp unchanged; pending rows show no id (AC 8, AC 14; Verifier finding 1)
+Proof: `uv run pytest tests/test_pages.py -k "short_ids_ignore_pending_rows"`
 
 ## Coverage
 

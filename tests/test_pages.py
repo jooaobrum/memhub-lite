@@ -156,11 +156,13 @@ def test_readme(pg, me):
     model_fact(pg, "P-101", "CR-32", observed="2026-08-20")
     put(pg, "p101 late", entities=[M("P-101")], observed="2026-11-03")
     put(pg, "p101 early", entities=[M("P-101")], observed="2026-10-02")
+    put(pg, "cell row", entities=[{"type": "cell", "id": "A-1"}], observed="2026-07-01")
     page = me.render("README.md")
-    assert section(page.text, "## Pages") == [
+    assert section(page.text, "## Pages") == [  # entity types in memory.md order (cell after model), then ids
         "- machine/P-101.md: 3 memories, last 2026-11-03",
         "- machine/P-102.md: 1 memory, last 2026-10-02",
         "- model/CR-32.md: 1 memory, last 2026-08-20",
+        "- cell/A-1.md: 1 memory, last 2026-07-01",
         "- general.md: 1 memory, last 2026-09-01",
     ]
     assert "## From model CR-32" in me.render("machine/P-101.md").text  # the copy exists, and is not counted
@@ -191,6 +193,7 @@ def test_subject_ids_normalised(pg, me, llm):
     hits = me.search("first on 205", filters={"entities": [M("p 205")]})
     assert a in [h.id for h in hits]
     assert {a, b} <= {r.id for r in me.get_all(filters={"entities": [M("p 205")]})}
+    assert [r.id for r in me.get_all(filters={"entities": [{"type": "part", "id": "ab_1"}]})] == [b]  # tag as given
 
 
 # --- S3 -------------------------------------------------------------------------------------------------------
@@ -227,6 +230,17 @@ def test_sections_follow_memory_md(pg, me):
                                                                               "issue late (2026-11-03)"]
 
 
+def test_sections_follow_memory_md_tie_breaks(pg, me):
+    p = [M("P-101")]
+    put(pg, "made second", entities=p, memory_id="00000000-0000-4000-8000-000000000001", created="2026-10-05")
+    put(pg, "made first", entities=p, memory_id="ffffffff-0000-4000-8000-000000000001", created="2026-10-04")
+    put(pg, "same time, higher id", entities=p, memory_id="eeeeeeee-0000-4000-8000-000000000001", created="2026-10-06")
+    put(pg, "same time, lower id", entities=p, memory_id="dddddddd-0000-4000-8000-000000000001", created="2026-10-06")
+    got = [ln.split("] ", 1)[1].rsplit(" (", 1)[0] for ln in section(me.render("machine/P-101.md").text,
+                                                                     "## Known issue")]
+    assert got == ["made first", "made second", "same time, lower id", "same time, higher id"]
+
+
 def test_line_format(pg, me):
     late = datetime(2026, 10, 2, 23, 30, tzinfo=timezone(timedelta(hours=-3)))
     mid = put(pg, "Seal   leak\n after   dry run", entities=[M("P-101")], observed=late)
@@ -243,6 +257,15 @@ def test_short_ids(pg, me):
     assert [short(line_with(text, f"row {i}")) for i in range(3)] == ["#aaaaaaaaa1", "#aaaaaaaaa2", "#bbbbbbbb"]
 
 
+def test_short_ids_ignore_pending_rows(pg, me):
+    put(pg, "active row", entities=[M("P-101")], memory_id="cccccccc-1000-4000-8000-000000000000")
+    before = me.render("machine/P-101.md")
+    put(pg, "waits", status="candidate", entities=[M("P-101")], memory_id="cccccccc-2000-4000-8000-000000000000")
+    after = me.render("machine/P-101.md")
+    assert lines_of(after.text) == lines_of(before.text) == ["#cccccccc [added] active row (2026-10-01)"]
+    assert after.stamp == before.stamp and "- [pending] waits." in after.text
+
+
 def test_tags_by_provenance(pg, me):
     p = [M("P-101")]
     user_q = {"kind": "message", "id": "m1", "quote": "I'm on  night shift", "role": "user"}
@@ -253,10 +276,13 @@ def test_tags_by_provenance(pg, me):
     put(pg, "old said row", entities=p, evidence=[{"kind": "message", "id": "m3", "quote": "an older quote"}])
     put(pg, "assistant row", entities=p, reviewed_by="auto",
         evidence=[{"kind": "message", "id": "m4", "quote": "the assistant said", "role": "assistant"}])
+    put(pg, "blank reviewer row", entities=p, reviewed_by="",
+        evidence=[{"kind": "message", "id": "m5", "quote": "blank reviewer quote", "role": "user"}])
     me.add({"content": "direct row"}, type="note", scope="workspace", entities=p)
     tags = {ln.text: ln.tag for ln in me.render("machine/P-101.md").lines}
     assert tags == {"approved row": "reviewed", "inferred row": "inferred", '"I\'m on night shift"': "said",
-                    '"an older quote"': "said", "assistant row": "added", "direct row": "added"}
+                    '"an older quote"': "said", "assistant row": "added", "direct row": "added",
+                    '"blank reviewer quote"': "said"}
 
 
 def test_evidence_role(pg, me, llm):
@@ -337,6 +363,14 @@ def test_pending_section(pg, me):
     ]
     assert "bob waits" not in text and "p102 waits" not in text
     assert "## Pending review" not in me.render("machine/P-103.md").text
+
+
+def test_pending_section_on_general(pg, me):
+    put(pg, "plant wide")
+    put(pg, "general waits", status="candidate", created="2026-11-22")
+    put(pg, "p101 waits", status="candidate", entities=[M("P-101")], created="2026-11-22")
+    text = me.render("general.md").text
+    assert section(text, "## Pending review (yours, not usable yet)") == ["- [pending] general waits. Proposed 2026-11-22."]
 
 
 def test_stamp(pg, me):
