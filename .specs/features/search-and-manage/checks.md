@@ -1,6 +1,6 @@
 # F3: Search and manage - checks
 
-Mutations: 3
+Mutations: 4
 Build: `uv run ruff check src tests`; `uv run python -m compileall -q src`
 Plan: `.specs/features/search-and-manage/plan.md`
 

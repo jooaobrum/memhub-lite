@@ -1,0 +1,44 @@
+[
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "if all(by_id[q.message_id].role == \"assistant\" for q in found):",
+  "new": "if any(by_id[q.message_id].role == \"assistant\" for q in found):",
+  "proof": "uv run pytest tests/test_pipeline.py -k \"assistant_only\"",
+  "label": "C4 every quote from the assistant -> any quote"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "entities += [e for e in defaults if e[\"type\"] not in named]",
+  "new": "entities = [e for e in entities if e[\"type\"] not in {d[\"type\"] for d in defaults}] + list(defaults)",
+  "proof": "uv run pytest tests/test_pipeline.py -k \"entities_default_not_override\"",
+  "label": "C8 entities= is a default -> an override"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "max(stamps) if stamps else None",
+  "new": "min(stamps) if stamps else None",
+  "proof": "uv run pytest tests/test_pipeline.py -k \"observed_at_from_messages\"",
+  "label": "C9 newest quoted timestamp -> oldest"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "for _ in range(2):",
+  "new": "for _ in range(1):",
+  "proof": "uv run pytest tests/test_pipeline.py -k \"retry_once\"",
+  "label": "C13 one retry -> none"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "if users == max_user_turns:",
+  "new": "if users > max_user_turns:",
+  "proof": "uv run pytest tests/test_pipeline.py -k \"slices\"",
+  "label": "C11 at most max user turns per slice -> one more"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "and _norm(q.quote) in _norm(by_id[q.message_id].content)]",
+  "new": "]",
+  "proof": "uv run pytest tests/test_pipeline.py -k \"ungrounded\"",
+  "label": "C3 quote must be in its message -> any text passes"
+ }
+]

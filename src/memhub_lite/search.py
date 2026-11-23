@@ -92,7 +92,7 @@ def run(store: Any, *, workspace_id: str, user_id: str, vector: list[float], que
         top_k: int, hybrid: bool, stopwords: list[str], min_similarity: float) -> list[Row]:
     """One hybrid search under one WHERE (visibility AND `flt`)."""
     limit = leg_limit(top_k)
-    # The vector leg finds a row only at or above min_similarity; a keyword hit is kept whatever it (AD-013)
+    # The vector leg finds a row only at or above min_similarity; a keyword hit is kept whatever its similarity (AD-013)
     vector_rows = [r for r in store.vector_leg(workspace_id, user_id, flt, vector, limit)
                    if r["similarity"] >= min_similarity]
     keyword_rows: list[Row] = []

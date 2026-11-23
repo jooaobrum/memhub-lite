@@ -265,3 +265,16 @@ def test_no_widen_tier_none(plant, emb):
     seed(plant, "on P-101", sim=0.5, entities=[machine("P-101")])
     hits = plant.scope(**A42).search("q", filters={"entities": machine("P-101")})
     assert hits and all(h.tier is None for h in hits)
+
+
+def test_update_over_pending_candidate(plant, emb, llm):
+    """AD-018: an UPDATE of a candidate nobody approved replaces it: v2 candidate, v1 archived."""
+    emb.pinned["line 2 runs three shifts"] = emb.axis()
+    emb.pinned["line 2 now runs two shifts"] = emb.at(0.85)
+    m = plant.scope(**A42)
+    first = m.add("line 2 runs three shifts", scope="workspace").events[0]
+    assert first.status == "candidate"
+    llm.queue.append(Verdict(verdict="updates"))
+    up = m.add("line 2 now runs two shifts", scope="workspace").events[0]
+    assert (up.event, up.status, up.id, up.version) == ("UPDATE", "candidate", first.id, 2)
+    assert [r.status for r in m.history(first.id)] == ["archived", "candidate"]
