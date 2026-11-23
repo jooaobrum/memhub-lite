@@ -37,7 +37,7 @@ def test_bootstrap_creates_tables_indexes_and_version(dsn, prefix, pool, llm, em
     try:
         Memory(db=pool, llm=llm, embedder=emb, config=cfg)
         tables = {r[0] for r in _q(dsn, "SELECT tablename FROM pg_tables WHERE tablename LIKE %s", f"{prefix}%")}
-        assert tables == {f"{prefix}_memory", f"{prefix}_meta", f"{prefix}_runs"}
+        assert tables == {f"{prefix}_memory", f"{prefix}_meta", f"{prefix}_runs", f"{prefix}_dream"}
         meta = _meta(dsn, prefix)
         assert meta["schema_version"] == SCHEMA_VERSION
         assert meta["embedding_dim"] == 16

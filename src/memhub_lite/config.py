@@ -10,7 +10,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pydantic
 import yaml
@@ -50,6 +50,21 @@ class Ingestion(_Strict):
     remember_context: int = Field(30, ge=0, strict=True)  # messages a page line is read with (F10)
 
 
+Duration = Annotated[str, Field(pattern=r"^[1-9][0-9]*[mhdw]$")]  # 15m, 24h, 7d, 2w
+
+
+class Dream(_Strict):  # F14
+    every: Duration = "24h"
+    min_new: int = Field(20, ge=0, strict=True)
+    quiet: Duration = "15m"
+    max_pending: int = Field(30, ge=1, strict=True)
+    promote_k: int = Field(3, ge=2, strict=True)
+    suggest_min: int = Field(5, ge=2, strict=True)
+    tool_calls: int = Field(3, ge=0, strict=True)
+    tool_budget: int = Field(50, ge=0, strict=True)
+    lease: Duration = "1h"
+
+
 class Settings(_Strict):
     memory: str = "./memory.md"
     table_prefix: str = Field("memhub", pattern=PREFIX_PATTERN)
@@ -60,6 +75,7 @@ class Settings(_Strict):
     search: Search = Field(default_factory=Search)
     extraction: Extraction = Field(default_factory=Extraction)
     ingestion: Ingestion = Field(default_factory=Ingestion)
+    dream: Dream = Field(default_factory=Dream)
 
 
 def _field_model(model: type[BaseModel], name: str) -> type[BaseModel] | None:

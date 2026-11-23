@@ -56,5 +56,5 @@ def new_prefix() -> str:
 
 def drop_prefix(dsn: str, prefix: str) -> None:
     with psycopg.connect(dsn, autocommit=True) as conn:
-        for table in ("memory", "meta", "runs"):
+        for table in ("memory", "meta", "runs", "dream"):
             conn.execute(f"DROP TABLE IF EXISTS {prefix}_{table}")
