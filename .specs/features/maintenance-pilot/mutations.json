@@ -22,8 +22,8 @@
  },
  {
   "file": "src/memhub_lite/reconcile.py",
-  "old": "    if rows and rows[0][\"similarity\"] >= duplicate:",
-  "new": "    if rows and rows[0][\"similarity\"] >= 0.99:",
+  "old": "    if rows[0][\"similarity\"] >= duplicate:",
+  "new": "    if rows[0][\"similarity\"] >= 0.99:",
   "proof": "uv run pytest tests/e2e/test_simulation.py -k \"test_scenario_2\"",
   "label": "a 0.94 duplicate is not merged (C4 C7)"
  },

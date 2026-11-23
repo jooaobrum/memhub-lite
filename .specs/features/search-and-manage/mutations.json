@@ -1,8 +1,8 @@
 [
  {
   "file": "src/memhub_lite/search.py",
-  "old": "df[kw] / searchable <= MAX_DF}",
-  "new": "df[kw] / searchable < MAX_DF}",
+  "old": "for kw in keywords if df[kw] / searchable <= max_df}",
+  "new": "for kw in keywords if df[kw] / searchable < max_df}",
   "proof": "uv run pytest tests/test_search.py -k \"max_df_over_searchable_rows\"",
   "label": "C6 max_df <= 0.5 -> < 0.5"
  },

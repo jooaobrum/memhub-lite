@@ -22,7 +22,7 @@
  },
  {
   "file": "src/memhub_lite/memory.py",
-  "old": "        if hybrid is False and self.embedder is None:",
+  "old": "        if hybrid is False and m.embedder is None:",
   "new": "        if False:",
   "proof": "uv run pytest tests/test_no_embedder.py -k \"test_hybrid_false_needs_an_embedder\"",
   "label": "hybrid=False with no embedder is not refused (C4)"
@@ -36,8 +36,8 @@
  },
  {
   "file": "src/memhub_lite/memory.py",
-  "old": "or (r[\"similarity\"] is not None and r[\"similarity\"] >= self.settings.reconcile.duplicate)):",
-  "new": "or r[\"similarity\"] >= self.settings.reconcile.duplicate):",
+  "old": "or (r[\"similarity\"] is not None and r[\"similarity\"] >= m.settings.reconcile.duplicate)):",
+  "new": "or r[\"similarity\"] >= m.settings.reconcile.duplicate):",
   "proof": "uv run pytest tests/test_no_embedder.py -k \"test_rejected_repeat_by_text\"",
   "label": "a None similarity reaches the rejected threshold (C7)"
  },

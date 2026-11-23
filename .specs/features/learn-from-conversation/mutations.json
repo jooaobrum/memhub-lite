@@ -22,8 +22,8 @@
  },
  {
   "file": "src/memhub_lite/extract.py",
-  "old": "for _ in range(2):",
-  "new": "for _ in range(1):",
+  "old": "    \"\"\"One structured call, once more when it raises or its output does not fit; None after two failures.\"\"\"\n    for _ in range(2):",
+  "new": "    \"\"\"One structured call, once more when it raises or its output does not fit; None after two failures.\"\"\"\n    for _ in range(1):",
   "proof": "uv run pytest tests/test_pipeline.py -k \"retry_once\"",
   "label": "C13 one retry -> none"
  },

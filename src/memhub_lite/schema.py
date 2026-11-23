@@ -329,3 +329,10 @@ def subject_id(value: str) -> str:
 def subjects(entities: list[dict[str, Any]], isolated: Any) -> list[dict[str, Any]]:
     """`entities` with the id of each entity of an `isolate` type normalised; a tag id stays as given."""
     return [dict(e, id=subject_id(e["id"])) if e["type"] in isolated else dict(e) for e in entities]
+
+
+def needs_review(type_review: bool | None, scope: str, project_review: str) -> bool:
+    """F6 door 1: the type's `review` wins; else the project's (none, workspace scope only, all)."""
+    if type_review is not None:
+        return type_review
+    return project_review == "all" or (project_review == "workspace" and scope == "workspace")

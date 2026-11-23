@@ -8,22 +8,22 @@
  },
  {
   "file": "src/memhub_lite/reconcile.py",
-  "old": "if rows and rows[0][\"similarity\"] >= duplicate:",
-  "new": "if rows and rows[0][\"similarity\"] > duplicate:",
+  "old": "    if rows[0][\"similarity\"] >= duplicate:",
+  "new": "    if rows[0][\"similarity\"] > duplicate:",
   "proof": "uv run pytest tests/test_reconcile.py -k \"same_text_and_duplicate_threshold\"",
   "label": "C8 duplicate at >= 0.92 -> > 0.92"
  },
  {
   "file": "src/memhub_lite/reconcile.py",
-  "old": "return str(row.get(\"created_by\") or \"\").startswith(PEOPLE)",
-  "new": "return False",
+  "old": "    return row.get(\"status\") == \"active\" and str(row.get(\"created_by\") or \"\").startswith(PEOPLE)",
+  "new": "    return False",
   "proof": "uv run pytest tests/test_subjects.py -k \"person_slot_conflict\"",
   "label": "C15 a person's slot conflicts -> is overwritten"
  },
  {
   "file": "src/memhub_lite/memory.py",
-  "old": "replaces = d.action == \"update\" and not (t[\"status\"] == \"active\" and status == \"candidate\")",
-  "new": "replaces = d.action == \"update\"",
+  "old": "        replaces = d.action == \"update\" and not (t[\"status\"] == \"active\" and waits)",
+  "new": "        replaces = d.action == \"update\"",
   "proof": "uv run pytest tests/test_subjects.py -k \"update_routing\"",
   "label": "C12 workspace UPDATE keeps the active version -> archives it"
  },

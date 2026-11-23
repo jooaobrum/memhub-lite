@@ -120,3 +120,12 @@ def merge_evidence(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list
             have.add((e.get("kind"), e.get("id")))
             out.append(e)
     return out
+
+
+_NOT_STORED = ("id", "row_id", "last_version", "similarity", "created_at")
+
+
+def successor(row: dict[str, Any], version: int, **changes: Any) -> Row:
+    """Version `version` of `row`'s memory: its stored columns, then `changes`. Every n+1 is written this way: merge,
+    update, conflict (F4), update / approve with fields (F3, F6), correct (F7) and page writes (F12)."""
+    return {**{k: v for k, v in row.items() if k not in _NOT_STORED}, "version": version, **changes}

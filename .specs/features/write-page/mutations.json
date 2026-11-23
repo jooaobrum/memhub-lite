@@ -1,13 +1,13 @@
 [
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "            missing = [s for s in mine if s not in have]",
   "new": "            missing = list(mine)",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_widen_saved\"",
   "label": "widen re-adds subjects the memory already has (C8)"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "        return needs_review(spec.review if spec else True, self.folder.scope, self.mem.settings.review)",
   "new": "        return bool(spec and spec.review)",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_new_line_pending_team or test_review_rule_personal_and_team\"",
@@ -28,21 +28,21 @@
   "label": "removing a From model line archives the model's memory (C18)"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "        if self.subject is not None and any(s != self.subject for s in have):",
   "new": "        if False:",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_remove_from_one_subject\"",
   "label": "removing a shared line archives it for every subject (C16)"
  },
  {
-  "file": "src/memhub_lite/memory.py",
-  "old": "        if not edit and page.lines:",
-  "new": "        if False:",
+  "file": "src/memhub_lite/pages.py",
+  "old": "    if not edit and page.lines:",
+  "new": "    if False:",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_stale_whole_write\"",
   "label": "a whole write is never stale (C21)"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "        fresh = {k: v for k, v in kept.checked[\"payload\"].items() if not (spec.keyed and k == \"key\")}",
   "new": "        fresh = dict(kept.checked[\"payload\"])",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_edit_keeps_id_saved\"",
@@ -56,7 +56,7 @@
   "label": "each write of a page is its own transaction (C24)"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "\"agent_id\": self.ctx.agent_id or PAGE_AGENT",
   "new": "\"agent_id\": PAGE_AGENT",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_new_line_agent_id_given\"",
@@ -91,49 +91,49 @@
   "label": "finding 3 / C27: words after · also are read as subjects"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "        if mid in self.touched:\n            return True",
   "new": "        if mid in self.touched:\n            return False",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_one_change_per_memory_per_write\"",
   "label": "finding 4 / C28: two changes of one memory collide"
  },
  {
-  "file": "src/memhub_lite/memory.py",
-  "old": "        planned = self.fresh.get((spec.name, pages.norm(content)))",
+  "file": "src/memhub_lite/pages.py",
+  "old": "        planned = self.fresh.get((spec.name, norm(content)))",
   "new": "        planned = None",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_two_new_lines_one_memory\"",
   "label": "finding 5 / C29: two new lines make two copies"
  },
  {
-  "file": "src/memhub_lite/memory.py",
-  "old": "        self.known.add(pages.norm(op.text))",
+  "file": "src/memhub_lite/pages.py",
+  "old": "        self.known.add(norm(op.text))",
   "new": "        pass",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_same_new_line_twice\"",
   "label": "finding 7 / C30: a repeated new line is checked twice"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "            if not missing:\n                return False",
   "new": "            if not missing:\n                return None",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_new_line_repeating_a_memory_of_this_page\"",
   "label": "finding 7 / C31: a repeat of this page's memory is copied"
  },
  {
-  "file": "src/memhub_lite/memory.py",
-  "old": "        if self.mem._rejected(self.ctx, spec.name, self.folder.scope, checked, entities, vector):",
+  "file": "src/memhub_lite/pages.py",
+  "old": "        if self.scoped._rejected(spec.name, self.folder.scope, checked, entities, vector):",
   "new": "        if False:",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_edit_repeating_a_rejected_memory\"",
   "label": "finding 7 / C32: an edit repeating a rejected memory is kept"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "                              embedding=vector, entities=entities,",
   "new": "                              embedding=vector, entities=current[\"entities\"],",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_edit_and_suffix_in_one_line\"",
   "label": "finding 7 / C33: an edit drops its new suffix"
  },
  {
-  "file": "src/memhub_lite/memory.py",
+  "file": "src/memhub_lite/pages.py",
   "old": "            return self._pending(current[\"content\"], mid, self.folder.scope == \"user\"), [write]",
   "new": "            return self._pending(current[\"content\"], mid), [write]",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_suffix_change_personal_needs_review\"",
