@@ -1,8 +1,9 @@
 # maintenance-pilot proofs
 
-**HEAD**: 65f0803
-**Tree**: dirty
-**Result**: 7 pass, 0 fail, 1 skipped; mutations 6 killed, 0 not
+**HEAD**: 1d0b6ad
+**Tree**: clean
+**Postgres**: `pgvector/pgvector:pg17` (Docker) through `MEMHUB_TEST_DSN`; every proof also runs with `-p no:cacheprovider`
+**Result**: 8 pass, 0 fail, 1 skipped; mutations 8 killed, 0 not
 
 | Check | Proof | Ran | Passed | Result |
 | --- | --- | --- | --- | --- |
@@ -14,6 +15,7 @@
 | C6 | `uv run pytest tests/e2e/test_simulation.py -k "test_gap_profile_without_machine"` | 1 | 1 | pass |
 | C7 | `uv run pytest tests/smoke -rs` | 3 | 0 | skip (opt-in, not run) |
 | C8 | `uv run pytest tests/test_example_memory.py -k "test_size_budget"` | 1 | 1 | pass |
+| C9 | `uv run pytest tests/test_example_memory.py -k "test_entra_connection_in_a_pool"` | 1 | 1 | pass |
 | Build | `uv run ruff check src tests examples` | - | - | pass |
 | Build | `uv run python -m compileall -q src` | - | - | pass |
 
@@ -27,3 +29,5 @@
 | a 0.94 duplicate is not merged (C4 C7) | `src/memhub_lite/reconcile.py:86` | yes |
 | delete_all erases the user's workspace rows too (C5 #9) | `src/memhub_lite/store.py:394` | yes |
 | a person's slot is overwritten (C5 #8) | `src/memhub_lite/reconcile.py:80` | yes |
+| finding 13 / C2: build_agent ignores the context's plant | `examples/maintenance/memory.py:61` | yes |
+| finding 13 / C2: build_agent ignores the context's user | `examples/maintenance/memory.py:62` | yes |
