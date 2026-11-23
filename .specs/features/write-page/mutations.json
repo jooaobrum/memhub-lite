@@ -15,15 +15,15 @@
  },
  {
   "file": "src/memhub_lite/pages.py",
-  "old": "    texts = {norm(unquote(split_line(body)[0])) for _, body in parsed}",
-  "new": "    texts = {norm(unquote(split_line(body)[0])) for i, body in parsed if i is None}",
-  "proof": "uv run pytest tests/test_write_page.py -k \"test_id_changed_refused\"",
-  "label": "an id-changed line is also read as a removal (C19)"
+  "old": "    texts = {norm(unquote(split_line(body)[0])) for _, body in parsed}  # a refused id line keeps its memory",
+  "new": "    texts: set[str] = set()",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_line_rewritten_without_its_id_stays\"",
+  "label": "a line rewritten without its id is read as a removal (C36)"
  },
  {
   "file": "src/memhub_lite/pages.py",
-  "old": "        if ln.home is not None:\n            ops.append(Op(\"refused\", line=ln",
-  "new": "        if False:\n            ops.append(Op(\"refused\", line=ln",
+  "old": "        if ln.home is not None:\n            ops.append(Op(\"refused\", line=ln, reason=f\"#{ln.id} belongs to {ln.home}: edit it there\"))\n        else:",
+  "new": "        if False:\n            ops.append(Op(\"refused\", line=ln, reason=f\"#{ln.id} belongs to {ln.home}: edit it there\"))\n        else:",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_model_lines_refused_on_machine_page\"",
   "label": "removing a From model line archives the model's memory (C18)"
  },

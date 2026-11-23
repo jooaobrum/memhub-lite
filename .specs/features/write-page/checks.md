@@ -4,7 +4,7 @@ Mutations: 20
 Build: `uv run ruff check src tests examples`; `uv run python -m compileall -q src`
 Plan: `.specs/features/write-page/plan.md`
 
-35 checks in 6 slices · 7 one-way doors · 0 open
+36 checks in 7 slices · 7 one-way doors · 0 open
 
 ## Checks
 
@@ -126,6 +126,9 @@ Proof: `uv run pytest tests/test_write_page.py -k "test_suffix_change_personal_n
 
 **C35** - A new line on `machine/C-2.md` stores C-2 as a plain subject (Verifier finding 8: plan Assumptions)
 Proof: `uv run pytest tests/test_write_page.py -k "test_new_line_on_a_cause_page"`
+**C36** - A line written back with its text but without its `#<id>` (`- Pump runs hot`) is not a removal: `no change`, 0 calls, the memory active (AC 13; retargets the pre-verification mutation that finding 2's rule made unreachable)
+Proof: `uv run pytest tests/test_write_page.py -k "test_line_rewritten_without_its_id_stays"`
+
 ## Coverage
 
 | Set (size) | Member -> proof | Unproven |
@@ -153,6 +156,6 @@ Proof: `uv run pytest tests/test_write_page.py -k "test_new_line_on_a_cause_page
 
 - **Settled mid-build:** `diff` counts the text of every written line (id or not) when deciding a removal, as memhub does - an id-changed line is not also read as a removal (C19)
 - **Dispatched:** Verifier (independent sub-agent) at `781b58a` - returned, findings closed at `f9508bd` (see verification.md)
-- **Boundary:** C1-C25 at `a8004cc`, C26-C35 at `f9508bd`
+- **Boundary:** C1-C25 at `a8004cc`, C26-C36 at `f9508bd`
 - **Abandoned:** none
 - **Deviations:** none

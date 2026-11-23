@@ -474,6 +474,16 @@ def test_id_changed_refused(wm, me, llm, change):
     assert [r["status"] for r in rows(wm, mid)] == ["active"] and len(rows(wm)) == 2
 
 
+def test_line_rewritten_without_its_id_stays(wm, me, llm):
+    """A line written back with its text but without its `#<id>` is not a removal (and repeats the page: no change)."""
+    mid = put(wm, "Pump runs hot", entities=[M("P-101")])
+    page = me.render("machine/P-101.md").text
+    out = me.write_page("machine/P-101.md", page.replace(line_of(page, "Pump runs hot"), "- Pump runs hot"),
+                        messages=[])
+    assert lines(out) == ["no change"] and llm.invokes == 0
+    assert [r["status"] for r in rows(wm, mid)] == ["active"]
+
+
 def test_page_chrome_is_no_change(wm, me, llm):
     model_setup(wm)
     put(wm, "Guard is loose", type="known_issue", status="candidate", entities=[M("P-101")])
