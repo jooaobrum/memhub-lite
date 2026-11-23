@@ -39,7 +39,9 @@ Status = Literal["active", "candidate", "archived", "rejected", "flag"]
 AUTO = "auto"  # `reviewed_by` of a version the review rule let in without a person (L11)
 ARCHIVE = "archive"  # `payload["_action"]` of an archive proposal (F6 door 5)
 PAGE_AGENT = "deepagents"  # `agent_id` of a page write when the caller names none (F12)
-FLAGGED = ("ungrounded", "assistant_only")  # check_line reasons that keep the line as a flag (F12 AC 2)
+FLAGGED = ("ungrounded", "assistant_only", "guess")  # check_line reasons that keep the line as a flag (F12, F9)
+UNOWNED = "dream"  # the dream's proposals have no owner until a reviewer approves them (F4)
+INFERRED = "inferred"  # evidence `assertion` of a guessed statement: personal only, never promoted (F9)
 
 
 def needs_review(type_review: bool | None, scope: str, project_review: str) -> bool:
@@ -95,6 +97,7 @@ class Record(BaseModel):
     agent_id: str | None
     created_by: str
     reviewed_by: str | None = None
+    owner: str | None = None  # F4: who owns the memory (`@user_id` on team pages)
     observed_at: datetime
     created_at: datetime
 
@@ -267,18 +270,31 @@ class Memory:
         spec = self._type(TEXT_TYPE if type is None else type)
         scope = self._scope(spec, scope)
         checked = schema.check(spec, data)
-        return WriteResult(events=[self._write(ctx, spec, scope, checked, bound, extra)])
+        return _result(self._write(ctx, spec, scope, checked, bound, extra))
 
     def _write(self, ctx: CallContext, spec: schema.TypeSpec, scope: str, checked: dict[str, Any],
                entities: list[dict[str, Any]], evidence: list[dict[str, Any]], areas: list[str] | None = None,
                observed_at: datetime | None = None, vector: list[float] | None = None,
-               route: Literal["rule", "candidate", "approved"] = "rule") -> Event:
+               route: Literal["rule", "candidate", "approved"] = "rule") -> Event | Dropped:
         """Embed once, reconcile against the peers (F4), write the version the decision asks for, routed by the review
-        rule (F6) or, for `propose` (F7), always waiting or approved by the caller."""
-        content, payload = checked["content"], checked["payload"]
+        rule (F6) or, for `propose` (F7), always waiting or approved by the caller. Reading the peers and writing run
+        under one lock per slot, so two writers of one fact reconcile in turn (F4). A value observed before the one in
+        force is dropped as `stale` (F1)."""
+        content = checked["content"]
         vector = self._embed(content) if vector is None else vector
+        owner = ctx.user_id if scope == "user" else None
+        with self.store.tx():
+            self.store.lock(ctx.workspace_id, spec.name, scope, owner)
+            return self._reconciled(ctx, spec, scope, checked, entities, evidence, areas, observed_at, vector, route)
+
+    def _reconciled(self, ctx: CallContext, spec: schema.TypeSpec, scope: str, checked: dict[str, Any],
+                    entities: list[dict[str, Any]], evidence: list[dict[str, Any]], areas: list[str] | None,
+                    observed_at: datetime | None, vector: list[float],
+                    route: Literal["rule", "candidate", "approved"]) -> Event | Dropped:
+        content, payload = checked["content"], checked["payload"]
         peers = self.store.peers(ctx.workspace_id, spec.name, scope, ctx.user_id if scope == "user" else None, vector)
-        new = reconcile.New(spec.name, content, payload, entities, ctx.run_id, keyed=spec.keyed)
+        new = reconcile.New(spec.name, content, payload, entities, ctx.run_id, keyed=spec.keyed,
+                            observed_at=observed_at)
         d = reconcile.decide(new, peers, isolated=self._isolated(), duplicate=self.settings.reconcile.duplicate,
                              judge_band=self.settings.reconcile.judge_band, judge=self.judge)
         base = {"type": spec.name, "scope": scope, "workspace_id": ctx.workspace_id, "user_id": ctx.user_id,
@@ -296,7 +312,11 @@ class Memory:
                          status=status, type=spec.name, scope=scope, content=content)
         t = d.target
         assert t is not None
+        if d.action == "stale":
+            return Dropped(content=content, reason=f"stale: #{str(t['memory_id'])[:8]} holds {t['content']!r}, observed "
+                                                   f"{t['observed_at']:%Y-%m-%d}, after this ({observed_at:%Y-%m-%d})")
         keep = {k: t[k] for k in ("memory_id", "type", "scope", "workspace_id", "user_id", "areas", "observed_at")}
+        keep["owner"] = t.get("owner") or t["user_id"]
         evidence_all = reconcile.merge_evidence(t["evidence"], evidence)
         if d.action == "merge":  # evidence (and same-run subjects) only: content, status, author unchanged (AD-017)
             row = dict(t, **keep, version=t["last_version"] + 1, entities=d.entities, evidence=evidence_all)
@@ -338,11 +358,17 @@ class Memory:
                 if ttl and kept.observed_at and datetime.now(UTC) - kept.observed_at > ttl:  # F14: a backfill
                     result.dropped.append(Dropped(content=kept.checked["content"], reason=f"expired: older than {ttl}"))
                     continue
+                scope = self._scope(kept.spec, None)
+                if kept.hedged and scope == "workspace":  # F9: a guess is never team memory
+                    result.dropped.append(Dropped(content=kept.checked["content"], reason="guess: the user only "
+                                                  f"guessed it ({kept.quotes[0].quote!r}); a guess is never team memory"))
+                    continue
                 role = {m.id: m.role for m in part}  # a page tells the user's words from the assistant's (AD-034)
-                quotes = [{"kind": "message", "id": q.message_id, "quote": q.quote, "role": role[q.message_id]}
-                          for q in kept.quotes]
-                result.events.append(self._write(ctx, kept.spec, self._scope(kept.spec, None), kept.checked,
-                                                 kept.entities, [*quotes, *evidence], kept.areas, kept.observed_at))
+                quotes = [{"kind": "message", "id": q.message_id, "quote": q.quote, "role": role[q.message_id],
+                           **({"assertion": INFERRED} if kept.hedged else {})} for q in kept.quotes]
+                out = self._write(ctx, kept.spec, scope, kept.checked, kept.entities, [*quotes, *evidence], kept.areas,
+                                  kept.observed_at)
+                (result.events if isinstance(out, Event) else result.dropped).append(out)
         self.store.advance(ctx.workspace_id, thread, msgs[-1].id, len(msgs), ctx.run_id,
                            {"messages": len(new), "events": len(result.events), "dropped": len(result.dropped)})
         return result
@@ -385,7 +411,8 @@ class Memory:
                        "content": checked["content"], "payload": checked["payload"], "embedding": vector,
                        "entities": active["entities"], "areas": active["areas"], "evidence": active["evidence"],
                        "observed_at": active["observed_at"], "run_id": ctx.run_id, "agent_id": ctx.agent_id,
-                       "created_by": f"user:{ctx.user_id}", "reviewed_by": reviewed_by}  # a person's edit (AD-020)
+                       "created_by": f"user:{ctx.user_id}", "reviewed_by": reviewed_by,  # a person's edit (AD-020)
+                       "owner": active.get("owner") or active["user_id"]}
             try:
                 self.store.write(row, archive=pending if proposal else [active["row_id"], *pending])
             except psycopg.errors.UniqueViolation:
@@ -438,7 +465,7 @@ class Memory:
                 return WriteResult(events=[], dropped=[Dropped(
                     content=json.dumps(checked["payload"], default=str),
                     reason=f"rejected: a reviewer rejected this before (#{r['memory_id']})")])
-        return WriteResult(events=[self._write(ctx, spec, scope, checked, bound, extra, vector=vector, route=route)])
+        return _result(self._write(ctx, spec, scope, checked, bound, extra, vector=vector, route=route))
 
     def _rejected(self, ctx: CallContext, type: str, scope: str, checked: dict[str, Any],
                   entities: list[dict[str, Any]], vector: list[float]) -> dict[str, Any] | None:
@@ -589,7 +616,8 @@ class Memory:
         checked = schema.check(spec, {**pending["payload"], **fields})
         row = dict(pending, version=max(r["version"] for r in rows) + 1, status="active", content=checked["content"],
                    payload=checked["payload"], embedding=self._embed(checked["content"]), run_id=ctx.run_id,
-                   agent_id=ctx.agent_id, created_by=f"reviewer:{ctx.user_id}", reviewed_by=ctx.user_id)
+                   agent_id=ctx.agent_id, created_by=f"reviewer:{ctx.user_id}", reviewed_by=ctx.user_id,
+                   owner=ctx.user_id if pending.get("owner") in (None, UNOWNED) else pending["owner"])
         try:
             self.store.write(row, archive=[pending["row_id"], *active])
         except psycopg.errors.UniqueViolation:
@@ -642,12 +670,14 @@ class Memory:
         row = self.store.active(mid, ctx.workspace_id, ctx.user_id)
         if row is None or row["scope"] != "user":
             raise NotFound(NOT_FOUND)
+        if guessed(row):
+            raise ValidationError("this memory is the user's guess: a guess is never team memory")
         spec = self._type(row["type"])
         scope = self._scope(spec, "workspace")
         checked = schema.check(spec, row["payload"])
         evidence = reconcile.merge_evidence(row["evidence"], [{"kind": "memory", "id": str(mid)}])
-        return WriteResult(events=[self._write(ctx, spec, scope, checked, row["entities"], evidence, row["areas"],
-                                               row["observed_at"])])
+        return _result(self._write(ctx, spec, scope, checked, row["entities"], evidence, row["areas"],
+                                   row["observed_at"]))
 
     def delete(self, id: Any, *, hard: bool = False, workspace_id: Any = None, user_id: Any = None,
                run_id: Any = None, agent_id: Any = None, roles: Any = ()) -> None:
@@ -823,6 +853,15 @@ class Memory:
 Write = tuple[dict[str, Any] | None, list[Any]]  # (a version row to insert or None, row ids to archive)
 
 
+def _result(out: Event | Dropped) -> WriteResult:
+    return WriteResult(events=[out]) if isinstance(out, Event) else WriteResult(events=[], dropped=[out])
+
+
+def guessed(row: Mapping[str, Any]) -> bool:
+    """A memory resting on a user's guess (F9): personal only, never promoted."""
+    return any(isinstance(e, dict) and e.get("assertion") == INFERRED for e in row.get("evidence") or [])
+
+
 class _PageWriter:
     """F12: what each op of one written page becomes, planned before anything is written (model, embed and reads);
     `Memory._write_page` writes the plans in one transaction."""
@@ -897,8 +936,8 @@ class _PageWriter:
                        for (t, i), cause in written.items()]
 
     def _evidence(self, kept: extract.Kept) -> list[dict[str, Any]]:
-        return [{"kind": "message", "id": q.message_id, "quote": q.quote, "role": "user", "run_id": self.ctx.run_id}
-                for q in kept.quotes]
+        return [{"kind": "message", "id": q.message_id, "quote": q.quote, "role": "user", "run_id": self.ctx.run_id,
+                 **({"assertion": INFERRED} if kept.hedged else {})} for q in kept.quotes]
 
     def _check(self, text: str, types: list[str] | None, entities: list[dict[str, Any]]
                ) -> tuple[extract.Kept | None, PageChange | None]:

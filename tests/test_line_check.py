@@ -2,6 +2,7 @@
 No database: `check_line` reads only its arguments and calls the fake model."""
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -83,12 +84,14 @@ def test_one_call_and_prompt(project):
     fields = {"fact": ["content"], "fix": ["symptom", "steps", "outcome"], "machine_fact": ["key", "value"]}
     for name, names in fields.items():
         line = next(ln for ln in text.splitlines() if ln.startswith(f"- {name}: fields "))
-        assert all(f'"{f}"' in line for f in names), line
-    assert "keys: model, seal, bearing, coupling." in text
+        assert all(f"{f}: " in line for f in names) and '"title"' not in line, line  # F8: as declared
+    assert "steps: list[{cause: str, action: str}]" in text  # F8: nested fields inlined, no $ref
+    assert "key is one of: model, seal, bearing, coupling." in text
     assert 'require: {"outcome": "solved"}.' in text
     a, b = ids(CHAT)
-    assert f"[{a}] user: {CHAT[0]['content']}" in text
-    assert f"[{b}] assistant: Noted, thanks." in text
+    dated = r"(?:\(\d{4}-\d\d-\d\d \d\d:\d\d\) )?"  # a message's date when it has one
+    assert re.search(rf"\[{a}\] {dated}user: {re.escape(CHAT[0]['content'])}", text)
+    assert re.search(rf"\[{b}\] {dated}assistant: Noted, thanks\.", text)
 
 
 def test_subjects_become_entities(project):

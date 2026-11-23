@@ -54,8 +54,11 @@ def test_fusion_order():
 
 def test_max_df():
     rows = [row("1", "pump seal"), row("2", "pump seal"), row("3", "pump"), row("4", "valve")]
-    assert keyword_rank(rows, ["pump"], searchable=4, limit=10) == []  # 3 of 4 > 0.5: ignored
-    got = keyword_rank(rows, ["seal"], searchable=4, limit=10)  # exactly 2 of 4: kept
+    # F3: under MAX_DF_ROWS searchable rows max_df is not applied: a small set keeps every keyword
+    assert sorted(r["memory_id"] for r in keyword_rank(rows, ["pump"], searchable=4, limit=10)) == ["1", "2", "3"]
+    many = rows + [row(str(i), "pump") for i in range(5, 13)] + [row(str(i), "valve") for i in range(13, 21)]
+    assert keyword_rank(many, ["pump"], searchable=20, limit=20) == []  # 11 of 20 > 0.5: ignored
+    got = keyword_rank(many, ["seal"], searchable=20, limit=20)  # 2 of 20: kept
     assert sorted(r["memory_id"] for r in got) == ["1", "2"]
 
 

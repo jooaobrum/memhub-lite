@@ -205,11 +205,11 @@ def test_shared_memory_suffixes(pg, me):
     p101, p102 = me.render("machine/P-101.md").text, me.render("machine/P-102.md").text
     cv12, c2 = me.render("machine/CV-12.md").text, me.render("machine/C-2.md").text
     a, b = line_with(p101, "shared fix"), line_with(p101, "dryer clogged")
-    assert a.endswith("[added] shared fix · also P-102 (2026-10-01)")
-    assert line_with(p102, "shared fix") == f"{short(a)} [added] shared fix · also P-101 (2026-10-01)"
-    assert b.endswith("[added] dryer clogged · cause C-2 · also CV-12 (2026-10-01)")
-    assert line_with(cv12, "dryer clogged") == f"{short(b)} [added] dryer clogged · cause C-2 · also P-101 (2026-10-01)"
-    assert line_with(c2, "dryer clogged") == f"{short(b)} [added] dryer clogged · affects CV-12, P-101 (2026-10-01)"
+    assert a.endswith("[added] shared fix · also P-102 (2026-10-01) @tech-42")
+    assert line_with(p102, "shared fix") == f"{short(a)} [added] shared fix · also P-101 (2026-10-01) @tech-42"
+    assert b.endswith("[added] dryer clogged · cause C-2 · also CV-12 (2026-10-01) @tech-42")
+    assert line_with(cv12, "dryer clogged") == f"{short(b)} [added] dryer clogged · cause C-2 · also P-101 (2026-10-01) @tech-42"
+    assert line_with(c2, "dryer clogged") == f"{short(b)} [added] dryer clogged · affects CV-12, P-101 (2026-10-01) @tech-42"
 
 
 # --- S4 -------------------------------------------------------------------------------------------------------
@@ -226,8 +226,8 @@ def test_sections_follow_memory_md(pg, me):
     heads = [ln for ln in text.splitlines() if ln.startswith("## ") and ln != "## How to read this"]
     assert heads == ["## Safety", "## Machine fact", "## Fix", "## Known issue"]
     assert "## Note" not in text
-    assert [ln.split("] ", 1)[1] for ln in section(text, "## Known issue")] == ["issue early (2026-10-02)",
-                                                                              "issue late (2026-11-03)"]
+    assert [ln.split("] ", 1)[1] for ln in section(text, "## Known issue")] == ["issue early (2026-10-02) @tech-42",
+                                                                              "issue late (2026-11-03) @tech-42"]
 
 
 def test_sections_follow_memory_md_tie_breaks(pg, me):
@@ -245,7 +245,7 @@ def test_line_format(pg, me):
     late = datetime(2026, 10, 2, 23, 30, tzinfo=timezone(timedelta(hours=-3)))
     mid = put(pg, "Seal   leak\n after   dry run", entities=[M("P-101")], observed=late)
     page = me.render("machine/P-101.md")
-    assert lines_of(page.text) == [f"#{uuid.UUID(mid).hex[:8]} [added] Seal leak after dry run (2026-10-03)"]
+    assert lines_of(page.text) == [f"#{uuid.UUID(mid).hex[:8]} [added] Seal leak after dry run (2026-10-03) @tech-42"]
 
 
 def test_short_ids(pg, me):
@@ -262,7 +262,7 @@ def test_short_ids_ignore_pending_rows(pg, me):
     before = me.render("machine/P-101.md")
     put(pg, "waits", status="candidate", entities=[M("P-101")], memory_id="cccccccc-2000-4000-8000-000000000000")
     after = me.render("machine/P-101.md")
-    assert lines_of(after.text) == lines_of(before.text) == ["#cccccccc [added] active row (2026-10-01)"]
+    assert lines_of(after.text) == lines_of(before.text) == ["#cccccccc [added] active row (2026-10-01) @tech-42"]
     assert after.stamp == before.stamp and "- [pending] waits." in after.text
 
 
@@ -305,7 +305,7 @@ def test_header(pg, me, pool, llm, emb, cfg):
     assert re.fullmatch(r"<!-- memhub · rendered \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ · stamp [0-9a-f]{12} · read-only view, "
                         r"rebuilt from the database -->", rows[1])
     assert rows[2:5] == ["model: CR-32 → model/CR-32.md", "", "## How to read this"]
-    assert "Removing it here takes only P-101 off it." in rows[10]
+    assert "Removing it here takes only P-101 off it." in rows[11]
     assert me.render("general.md").text.startswith("# Memory: general (plant-a)\n")
     assert me.render("README.md", personal=True).text.startswith("# Memory (tech-42)\n")
 
@@ -323,7 +323,7 @@ def test_from_model(pg, me):
         heads = [ln for ln in text.splitlines() if ln.startswith("## ")]
         assert heads.index("## From model CR-32 (shared by 2 units)") > heads.index("## Machine fact")
         got = section(text, "## From model CR-32 (shared by 2 units)")
-        assert got[0] == f"#{uuid.UUID(nut).hex[:8]} [reviewed] impeller nut loosens (2026-10-01)"
+        assert got[0] == f"#{uuid.UUID(nut).hex[:8]} [reviewed] impeller nut loosens (2026-10-01) @tech-42"
         assert text.count("seal on unit and model") == 1
     model_fact(pg, "P-103", "CR-99")
     text = me.render("machine/P-103.md").text
@@ -416,14 +416,14 @@ def test_sample_machine_page(pg):
     put(pg, "Coupling misaligned after motor swap", type="fix", status="candidate", entities=[p101],
         created="2026-11-22", **ws)
     memory = [
-        "#5b2e7710 [reviewed] Hot surface: let it cool 30 min before opening the seal housing (2026-09-12)",
-        "#9d000001 [added] model: CR-32 (2026-08-01)",
-        "#a10c55e2 [added] seal: John Crane 2100 (2026-09-30)",
+        "#5b2e7710 [reviewed] Hot surface: let it cool 30 min before opening the seal housing (2026-09-12) @anna",
+        "#9d000001 [added] model: CR-32 (2026-08-01) @anna",
+        "#a10c55e2 [added] seal: John Crane 2100 (2026-09-30) @anna",
         ("#3f9a21c0 [reviewed] Seal leak after dry run (E47) -> replace seal, fit low-level cutout · also P-102 "
-        "(2026-10-02)"),
+        "(2026-10-02) @anna"),
         ("#e2093b17 [reviewed] Low discharge pressure -> C-2 dryer clogged: replace cartridge · cause C-2 · also CV-12 "
-        "(2026-11-03)"),
-        "#7c41d0aa [reviewed] Impeller nut loosens after ~2000 h: re-torque at each PM (watch) (2026-08-20)",
+        "(2026-11-03) @anna"),
+        "#7c41d0aa [reviewed] Impeller nut loosens after ~2000 h: re-torque at each PM (watch) (2026-08-20) @anna",
     ]
     stamp = hashlib.sha256("\n".join(memory).encode()).hexdigest()[:12]
     expected = "\n".join([

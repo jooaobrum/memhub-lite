@@ -52,7 +52,7 @@ def test_bootstrap_creates_tables_indexes_and_version(dsn, prefix, pool, llm, em
                                  f"{prefix}_memory")}
         assert cols == {"id", "memory_id", "version", "type", "scope", "workspace_id", "user_id", "status", "content",
                         "payload", "entities", "areas", "evidence", "embedding", "run_id", "agent_id", "created_by",
-                        "observed_at", "created_at", "reviewed_by"}
+                        "observed_at", "created_at", "reviewed_by", "owner"}
     finally:
         _q(dsn, "DROP TABLE other_memory")
 
@@ -171,3 +171,24 @@ def test_embedding_dim_mismatch(dsn, prefix, pool, llm, cfg):
         Memory(db=pool, llm=llm, embedder=FakeEmbeddings(1536), config={**cfg, "embedding_dim": 1536})
     msg = str(err.value)
     assert "16-dimension" in msg and "is 1536" in msg
+
+
+def test_version_4_tables_gain_owner(dsn, prefix, pool, llm, emb, cfg):
+    """F4: tables at version 4 gain `owner`, filled with each memory's first author on every version; a dream
+    proposal's owner is the reviewer who approved it."""
+    mem = Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "review": "none"})
+    ana = mem.scope(workspace_id="w", user_id="ana", run_id="r")
+    lia = mem.scope(workspace_id="w", user_id="lia", run_id="r", roles=["approver"])
+    mid = ana.add("team fact", scope="workspace").events[0].id
+    lia.update(mid, "team fact, edited by the lead")
+    dreamt = mem.store.insert(memory_id="00000000-0000-0000-0000-0000000000d1", version=1, type="fact",
+                              scope="workspace", workspace_id="w", user_id="dream", status="active", content="dreamt",
+                              payload={"content": "dreamt"}, embedding=emb.embed_query("dreamt"), run_id="dream-w",
+                              agent_id="dream", created_by="dream", reviewed_by="lia")
+    _q(dsn, f"ALTER TABLE {prefix}_memory DROP COLUMN owner")
+    _q(dsn, f"UPDATE {prefix}_meta SET value = '4' WHERE key = 'schema_version'")
+    mem2 = Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "review": "none"})
+    assert _meta(dsn, prefix)["schema_version"] == SCHEMA_VERSION
+    m = mem2.scope(workspace_id="w", user_id="ana", run_id="r")
+    assert [r.owner for r in m.history(mid)] == ["ana", "ana"]
+    assert m.get(dreamt).owner == "lia"

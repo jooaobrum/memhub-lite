@@ -20,11 +20,12 @@ from psycopg.rows import dict_row
 from memhub_lite.errors import SchemaError
 from memhub_lite.filters import AnyOf, EntityIs, Node
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 HNSW_MAX_DIMS = 2000  # pgvector's HNSW limit for `vector`
 STATUSES = ("active", "candidate", "archived", "rejected", "flag")
 STATUS_SQL = "(" + ", ".join(f"'{s}'" for s in STATUSES) + ")"
 PENDING = ("candidate", "flag")
+UNOWNED = "dream"  # the dream's own proposals: owned by the reviewer who approves them (F4)
 
 # name and declaration: version 2 of `{p}_memory` (F1 door 3; F6 door 6 adds `reviewed_by` and status `flag`)
 COLUMNS: list[tuple[str, str]] = [
@@ -46,6 +47,7 @@ COLUMNS: list[tuple[str, str]] = [
     ("agent_id", "text"),
     ("created_by", "text NOT NULL"),
     ("reviewed_by", "text"),
+    ("owner", "text"),  # F4: the person who owns the memory (shown `@user_id`), carried by every version
     ("observed_at", "timestamptz NOT NULL DEFAULT now()"),
     ("created_at", "timestamptz NOT NULL DEFAULT now()"),
 ]
@@ -56,7 +58,7 @@ READ_COLUMNS = [name for name, _ in COLUMNS if name != "embedding"]
 # `<memory>`, `<meta>` and `<dims>` are filled in when the step runs.
 UPGRADES: dict[int, list[str]] = {
     1: [f"ALTER TABLE <memory> ADD COLUMN IF NOT EXISTS {name} {decl}" for name, decl in COLUMNS
-        if name not in ("id", "reviewed_by")],
+        if name not in ("id", "reviewed_by", "owner")],
     2: ["ALTER TABLE <memory> ADD COLUMN IF NOT EXISTS reviewed_by text",
         # the status CHECK gains `flag`: drop it under whatever name Postgres gave it, add it again
         ("DO $$ DECLARE c text; BEGIN FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = '<memory>'::regclass "
@@ -71,6 +73,11 @@ UPGRADES: dict[int, list[str]] = {
     # F14: one dream state per workspace (watermark, lease, last counts)
     4: [("CREATE TABLE IF NOT EXISTS <dream> (workspace_id text PRIMARY KEY, last_dream_at timestamptz, "
          "last_row_seen timestamptz, running_until timestamptz, counts jsonb NOT NULL DEFAULT '{}')")],
+    # F4: every memory has an owner: the author of its first version (a dream proposal's: its reviewer)
+    5: ["ALTER TABLE <memory> ADD COLUMN IF NOT EXISTS owner text",
+        ("UPDATE <memory> m SET owner = CASE WHEN f.user_id = '" + UNOWNED + "' THEN coalesce(m.reviewed_by, f.user_id) "
+         "ELSE f.user_id END FROM (SELECT DISTINCT ON (memory_id) memory_id, user_id FROM <memory> "
+         "ORDER BY memory_id, version) f WHERE f.memory_id = m.memory_id AND m.owner IS NULL")],
 }
 
 
@@ -182,17 +189,24 @@ class Store:
     def _insert(self, cur: psycopg.Cursor, row: dict[str, Any]) -> None:
         cols = ["id", "memory_id", "version", "type", "scope", "workspace_id", "user_id", "status", "content",
                 "payload", "entities", "areas", "evidence", "embedding", "run_id", "agent_id", "created_by",
-                "reviewed_by"]
+                "reviewed_by", "owner"]
         values = [uuid.uuid4(), row["memory_id"], row["version"], row["type"], row["scope"], row["workspace_id"],
                   row["user_id"], row["status"], row["content"], json.dumps(row["payload"]),
                   json.dumps(row.get("entities") or []), list(row.get("areas") or []),
                   json.dumps(row.get("evidence") or []), vector_text(row["embedding"]), row["run_id"],
-                  row.get("agent_id"), row["created_by"], row.get("reviewed_by")]
+                  row.get("agent_id"), row["created_by"], row.get("reviewed_by"), row.get("owner") or row["user_id"]]
         if row.get("observed_at") is not None:
             cols.append("observed_at")
             values.append(row["observed_at"])
         marks = ", ".join("%s::vector" if c == "embedding" else "%s" for c in cols)
         cur.execute(self._sql("INSERT INTO {memory} (" + ", ".join(cols) + ") VALUES (" + marks + ")"), values)
+
+    def lock(self, *key: Any) -> None:
+        """Hold a transaction-scoped advisory lock on `key` (one reconcile slot) until the enclosing `tx()` ends: two
+        writers of one slot reconcile one after the other (F4)."""
+        with self.tx() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                        (json.dumps([self.prefix, *key], default=str),))
 
     def write(self, row: dict[str, Any], archive: Any = None) -> None:
         """Insert a version and, in the same transaction, set the version rows `archive` (a row id or a list) to
@@ -206,9 +220,10 @@ class Store:
         """F6: a pending version (`candidate` or `flag`) set to `status` by a reviewer, and the rows `archive`
         archived, in one transaction. None when the version is no longer pending (another reviewer was first)."""
         with self.tx() as cur:
-            cur.execute(self._sql("UPDATE {memory} SET status = %s, reviewed_by = %s WHERE id = %s AND status IN "
+            cur.execute(self._sql("UPDATE {memory} SET status = %s, reviewed_by = %s, owner = CASE WHEN owner = %s "
+                                  "AND %s = 'active' THEN %s ELSE owner END WHERE id = %s AND status IN "
                                   "('candidate', 'flag') RETURNING " + ", ".join(READ_COLUMNS)),
-                        (status, reviewed_by, row_id))
+                        (status, reviewed_by, UNOWNED, status, reviewed_by, row_id))
             done = cur.fetchone()
             if done is None:
                 return None

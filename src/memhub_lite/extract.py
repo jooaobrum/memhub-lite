@@ -4,8 +4,12 @@ then rule checks with no model call. What fails a check is dropped with its reas
 `check_line` (F10): one line an agent wrote on a page, read with the last messages of the conversation; one model
 call returns at most one memory, kept only when its quote is a user's words (AD-031).
 
-A reason starts with one code: invalid_fields, require, unknown_key, unknown_entity, ungrounded, assistant_only,
-injection, unknown_area, no_area, bad_output.
+A reason starts with one code: invalid_fields, require, unknown_key, ungrounded, assistant_only, injection,
+unknown_area, no_area, guess, stale, expired, bad_output. An entity of a type memory.md does not declare is left off
+the memory, which is kept.
+
+Every structured call goes through `structured()`: function calling where the model offers it (OpenAI's default strict
+json_schema mode refuses the free-form `fields` mapping).
 """
 from __future__ import annotations
 
@@ -16,12 +20,31 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from memhub_lite import schema
 from memhub_lite.errors import MemhubError, ValidationError
 
 ROLES = ("user", "assistant", "system", "tool")
+# words that make a statement a guess: a guess is never team memory (F9)
+HEDGE = re.compile(r"\b(i guess|i think|i suppose|i assume|i believe|not sure|unsure|maybe|perhaps|probably|possibly|"
+                   r"might|could be|may be|likely|seems?|apparently)\b", re.IGNORECASE)
+
+
+def structured(llm: Any, schema: Any) -> Any:
+    """`llm.with_structured_output(schema)` answered by function calling when the model takes `method=`."""
+    try:
+        return llm.with_structured_output(schema, method="function_calling")
+    except (TypeError, ValueError, NotImplementedError):
+        return llm.with_structured_output(schema)
+
+
+def _require(*names: str) -> Any:
+    """A JSON schema hook listing `names` as required while parsing still tolerates their absence (the check that
+    follows drops what lacks them, instead of the whole answer)."""
+    def extra(schema: dict[str, Any]) -> None:
+        schema["required"] = sorted({*schema.get("required", []), *names})
+    return extra
 
 
 # --- messages and slices ------------------------------------------------------------------------------------------
@@ -90,20 +113,24 @@ def slices(msgs: list[Message], max_user_turns: int) -> list[list[Message]]:
 
 
 class Quote(BaseModel):
-    message_id: str
-    quote: str
+    message_id: str = Field(description="the id in brackets of the message the words are copied from")
+    quote: str = Field(description="words copied verbatim from that message")
 
 
 class EntityOut(BaseModel):
-    type: str
+    type: str = Field(description="one of the entity types listed; never another")
     id: str
 
 
 class Candidate(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_require("quotes", "entities"))
+
     type: str
-    fields: dict[str, Any]
-    quotes: list[Quote] = Field(default_factory=list)
-    entities: list[EntityOut] = Field(default_factory=list)
+    fields: dict[str, Any] = Field(description="the type's fields, each a plain value")
+    quotes: list[Quote] = Field(default_factory=list, description="REQUIRED: at least one verbatim quote; a "
+                                                                  "candidate without one is discarded")
+    entities: list[EntityOut] = Field(default_factory=list, description="only of the entity types listed; empty "
+                                                                         "when none applies")
     area: str | None = None
 
 
@@ -111,27 +138,42 @@ class Extraction(BaseModel):
     candidates: list[Candidate]
 
 
+def _kind(f: schema.FieldSpec) -> str:
+    """A field as memory.md declares it: `str`, `list[str]`, `list[{cause: str, action: str?}]`, `?` when optional."""
+    items = ", ".join(n + ": " + k + ("?" if o else "") for n, k, o in f.items)
+    kind = f"list[{{{items}}}]" if f.kind == "objects" else f.kind
+    return f"{f.name}: {kind}{'?' if f.optional else ''}" + (f" ({f.description})" if f.description else "")
+
+
 def _types(project: Any, names: Any) -> list[str]:
+    """One line per type: its fields as declared in memory.md (F8: never JSON Schema, which a model copies back as
+    values and whose nested `$ref` it cannot see)."""
     out = []
     for name in names:
         spec = project.types[name]
-        keys = f" keys: {', '.join(spec.keys)}." if spec.keyed else ""
+        keys = f" key is one of: {', '.join(spec.keys)}." if spec.keyed else ""
         req = f" require: {json.dumps(spec.require)}." if spec.require else ""
-        out.append(f"- {name}: fields {json.dumps(spec.model.model_json_schema(by_alias=True)['properties'])}."
-                   f"{keys}{req}")
+        out.append(f"- {name}: fields {{{', '.join(_kind(f) for f in spec.fields.values())}}}.{keys}{req}")
     return out
 
 
 def _lines(part: list[Message]) -> str:
-    return "\n".join(f"[{m.id}] {m.role}: {m.content}" for m in part)
+    """Each message with its id, and its date when it has one (relative dates become absolute)."""
+    return "\n".join(f"[{m.id}] ({m.timestamp:%Y-%m-%d %H:%M}) {m.role}: {m.content}" if m.timestamp
+                     else f"[{m.id}] {m.role}: {m.content}" for m in part)
+
+
+INSTRUCTIONS = (
+    "Propose memories as candidates. Each has a `type` and its `fields` (plain values). Every candidate MUST have "
+    "`quotes`: words copied verbatim from the message that states it, with that message's `message_id`; a candidate "
+    "without a quote is discarded. Name `entities` only of the entity types listed (none listed: leave `entities` "
+    "empty), and an `area` only when one is listed and applies.")
 
 
 def prompt(project: Any, part: list[Message]) -> str:
     types = _types(project, project.types)
     lines = _lines(part)
-    return (f"{project.prompt}\n\nPropose memories as candidates. Each has a `type`, its `fields`, `quotes` copied "
-            "verbatim from the messages with their `message_id`, the `entities` it is about and an `area` when "
-            f"one applies.\nTypes:\n" + "\n".join(types)
+    return (f"{project.prompt}\n\n{INSTRUCTIONS}\nTypes:\n" + "\n".join(types)
             + f"\nEntity types: {', '.join(project.entities) or 'none'}."
             + f"\nAreas: {', '.join(project.areas) or 'none'}.\n\nMessages:\n{lines}")
 
@@ -140,7 +182,7 @@ def extract(llm: Any, text: str) -> list[Candidate] | None:
     """One structured call, once more when it raises or its output does not fit; None after two failures."""
     for _ in range(2):
         try:
-            out = llm.with_structured_output(Extraction).invoke([("human", text)])
+            out = structured(llm, Extraction).invoke([("human", text)])
             return (out if isinstance(out, Extraction) else Extraction.model_validate(out)).candidates
         except Exception:  # noqa: BLE001, S112 - any failed or unreadable answer is sampled once more
             continue
@@ -176,10 +218,21 @@ class Kept:
     quotes: list[Quote]
     areas: list[str] = field(default_factory=list)
     observed_at: datetime | None = None
+    hedged: bool = False  # F9: the user only guessed it: never team memory, `inferred` in personal memory
 
 
 def _norm(text: str) -> str:
     return " ".join(text.split()).casefold()
+
+
+def hedged(quote: str, message: str) -> bool:
+    """The quote, read with the start of its sentence, says the user is guessing (`I guess X could be Y`)."""
+    text, q = _norm(message), _norm(quote)
+    at = text.find(q)
+    if at < 0:
+        return bool(HEDGE.search(q))
+    start = max(text.rfind(c, 0, at) for c in ".!?\n") + 1
+    return bool(HEDGE.search(text[start:at + len(q)]))
 
 
 def ground(c: Candidate, part: list[Message], project: Any, defaults: list[dict[str, Any]]) -> Kept | str:
@@ -191,15 +244,18 @@ def ground(c: Candidate, part: list[Message], project: Any, defaults: list[dict[
         checked = schema.check(spec, c.fields)
     except ValidationError as exc:
         return f"{exc.code}: {exc}"
-    entities = [e.model_dump() for e in c.entities]
-    if bad := [e["type"] for e in entities if e["type"] not in project.entities]:
-        return f"unknown_entity: {bad[0]!r} (memory.md declares {', '.join(project.entities) or 'none'})"
+    # an entity of a type memory.md does not declare is invented: left off, the memory kept (F8)
+    entities = [e.model_dump() for e in c.entities if e.type in project.entities]
     entities = schema.subjects(entities, [n for n, mode in project.entities.items() if mode["isolate"]])
     named = {e["type"] for e in entities}
     entities += [e for e in defaults if e["type"] not in named]  # entities= is a default, not an override (AD-024)
     by_id = {m.id: m for m in part}
-    found = [q for q in c.quotes if q.message_id in by_id and _norm(q.quote)
-             and _norm(q.quote) in _norm(by_id[q.message_id].content)]
+    found = []
+    for q in c.quotes:  # grounded by the words: a mis-copied id is looked up by the quote (user messages first)
+        if not (q.message_id in by_id and _norm(q.quote) and _norm(q.quote) in _norm(by_id[q.message_id].content)):
+            q = Quote(message_id=_cite(q.quote, part), quote=q.quote)
+        if q.message_id:
+            found.append(q)
     if not found:
         return "ungrounded: no quote is found in the message it cites"
     if all(by_id[q.message_id].role == "assistant" for q in found):
@@ -212,7 +268,8 @@ def ground(c: Candidate, part: list[Message], project: Any, defaults: list[dict[
     if spec.area == "required" and not areas:
         return f"no_area: {spec.name} needs an area"
     stamps = [by_id[q.message_id].timestamp for q in found if by_id[q.message_id].timestamp is not None]
-    return Kept(spec, checked, entities, found, areas, max(stamps) if stamps else None)
+    guess = any(hedged(q.quote, by_id[q.message_id].content) for q in found if by_id[q.message_id].role == "user")
+    return Kept(spec, checked, entities, found, areas, max(stamps) if stamps else None, guess)
 
 
 _checked = messages  # check_line's `messages` argument shadows the function
@@ -230,9 +287,11 @@ LINE_INSTRUCTIONS = (
 
 
 class LineMemory(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_require("quote"))
+
     type: str
-    fields: dict[str, Any]
-    quote: str
+    fields: dict[str, Any] = Field(description="the type's fields, each a plain value")
+    quote: str = Field("", description="REQUIRED: the user's words copied verbatim; without them nothing is kept")
 
 
 class LineAnswer(BaseModel):
@@ -265,7 +324,7 @@ def _cite(quote: str, window: list[Message]) -> str:
 def _answer(llm: Any, text: str) -> LineAnswer:
     for _ in range(2):
         try:
-            out = llm.with_structured_output(LineAnswer).invoke([("human", text)])
+            out = structured(llm, LineAnswer).invoke([("human", text)])
             return out if isinstance(out, LineAnswer) else LineAnswer.model_validate(out)
         except Exception:  # noqa: BLE001, S112 - any failed or unreadable answer is sampled once more
             continue
@@ -308,4 +367,8 @@ def check_line(llm: Any, project: Any, line: Any, messages: Any, *, types: Any =
     c = Candidate(type=found.type, fields=found.fields, quotes=[Quote(message_id=_cite(found.quote, window),
                                                                       quote=found.quote)])
     kept = ground(c, window, project, bound)
-    return (None, kept) if isinstance(kept, str) else (kept, None)
+    if isinstance(kept, str):
+        return None, kept
+    if kept.hedged and scope == "workspace":
+        return None, f"guess: the user only guessed it ({found.quote!r}); a guess is never team memory"
+    return kept, None

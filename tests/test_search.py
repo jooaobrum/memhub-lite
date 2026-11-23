@@ -66,8 +66,14 @@ def test_keyword_leg_folds_accents(plant, pm, emb):
 def test_max_df_over_searchable_rows(plant, pm, emb):
     pumps = [seed(plant, "pump seal", sim=0.0), seed(plant, "pump seal", sim=0.0), seed(plant, "pump", sim=0.0)]
     seed(plant, "valve", sim=0.0)
-    assert ask(pm, emb, "pump") == []  # held by 3 of 4 searchable rows: ignored
-    assert sorted(ids(ask(pm, emb, "seal"))) == sorted(pumps[:2])  # 2 of 4: kept
+    # F3: under MAX_DF_ROWS (20) searchable rows every keyword counts: "pump" (3 of 4) is found
+    assert sorted(ids(ask(pm, emb, "pump"))) == sorted(pumps)
+    for i in range(9):
+        seed(plant, "pump housing", sim=0.0)
+    for i in range(7):
+        seed(plant, f"valve {i}", sim=0.0)
+    assert ask(pm, emb, "pump") == []  # 12 of 20 searchable rows: ignored
+    assert sorted(ids(ask(pm, emb, "seal"))) == sorted(pumps[:2])  # 2 of 20: kept
     # rows the caller cannot see do not count: tech-17's pump rows do not push `seal` over the limit
     for _ in range(6):
         seed(plant, "pump seal", sim=0.0, scope="user", user_id="tech-17")

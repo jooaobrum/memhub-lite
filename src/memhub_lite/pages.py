@@ -34,6 +34,7 @@ _PATH = re.compile(r"([^/]+)/([^/]+)\.md")
 STALE = "page changed since you read it: read it again"
 _ID_LINE = re.compile(r"^#([0-9a-f]{8,32})(?=\s|$)\s*(?:\[(\w+)\]\s*)?(.*?)\s*$")
 _DATE = re.compile(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$")
+_OWNER = re.compile(r"\s+@[^\s·()]+\s*$")  # `(2026-11-23) @ana`: who owns a team memory, after the date (F4)
 _SUFFIX = re.compile(r"(cause|also|affects)\s+([A-Za-z0-9][\w.-]*(?:\s*,\s*[A-Za-z0-9][\w.-]*)*)")  # ids, no words
 _PARTIAL = re.compile(r"^@@ lines (\d+)-(\d+) of (\d+)")
 PARTIAL = "the page was read in part: read it whole, then write it"
@@ -53,6 +54,7 @@ HOW_TO_READ = """## How to read this
 - Lines under "Pending review" are not usable yet.
 - This file is read-only. To change a line, edit only that line and keep its `#<id>`; the edit becomes a proposal. To add a fact, append a line with no id. A line needs the user's own words in the conversation, or it is kept as a flag for a reviewer.
 - Change memory with `edit_file` on the lines you change; `write_file` resends the whole page and is refused when the page changed since you read it.
+- `@user` after the date of a team line is who owns that memory.
 - A line marked `· also X` is shared: editing it changes it for X too. Removing it here takes only {subject} off it. Lines under "From model" belong to the model page."""
 
 
@@ -290,7 +292,8 @@ def _line(page: Page, row: Row, section: str, ids: dict[str, str], subject: Subj
     short = ids[str(row["memory_id"])]
     sfx = suffix(row, subject, isolated)
     page.lines.append(PageLine(short, str(row["memory_id"]), tg, text, section, dict(row), sfx, home))
-    return f"#{short} [{tg}] {text}{sfx} ({_day(row['observed_at'])})"
+    owner = f" @{row['owner']}" if row.get("scope") == "workspace" and row.get("owner") else ""  # F4, after the date
+    return f"#{short} [{tg}] {text}{sfx} ({_day(row['observed_at'])}){owner}"
 
 
 def _readme(folder: Folder, on: dict[Subject | str, list[Row]], isolated: list[str], now: datetime) -> Page:
@@ -340,9 +343,14 @@ def unquote(text: str) -> str:
     return t[1:-1].strip() if len(t) >= 2 and t[0] == t[-1] == '"' else t
 
 
+def _owned(body: str) -> str:
+    """The line without its trailing `@owner` (shown on team lines, never written back, F4)."""
+    return _OWNER.sub("", body)
+
+
 def split_line(body: str) -> tuple[str, list[tuple[str, list[str]]]]:
     """A line's text and its suffixes (`· cause A, B`, `· also C`, `· affects D`), the date left out."""
-    parts = _DATE.sub("", body).split("·")
+    parts = _DATE.sub("", _owned(body)).split("·")
     found: list[tuple[str, list[str]]] = []
     while len(parts) > 1 and (m := _SUFFIX.fullmatch(parts[-1].strip())):
         found.insert(0, (m.group(1), [i.strip() for i in m.group(2).split(",") if i.strip()]))
@@ -408,7 +416,7 @@ def diff(page: Page, written: str, subject: Subject | None, isolated: list[str])
             ops.append(Op("refused", reason=f"line #{line_id} id changed"))
             continue
         kept.add(line_id)
-        if norm(_DATE.sub("", body)) == norm(ln.text + ln.suffix):
+        if norm(_DATE.sub("", _owned(body))) == norm(ln.text + ln.suffix):
             continue  # unchanged, whatever its text holds
         if ln.home is not None:
             ops.append(Op("refused", line=ln, reason=f"#{ln.id} belongs to {ln.home}: edit it there"))

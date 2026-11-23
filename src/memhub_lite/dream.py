@@ -10,11 +10,11 @@ from collections import Counter
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from memhub_lite import extract, reconcile, schema
 from memhub_lite.errors import ValidationError
-from memhub_lite.memory import ARCHIVE, AUTO, CallContext, Dropped, Memory
+from memhub_lite.memory import ARCHIVE, AUTO, CallContext, Dropped, Memory, guessed
 from memhub_lite.store import READ_COLUMNS, parse_vector
 
 DREAM = "dream"
@@ -39,11 +39,14 @@ class DreamReport(BaseModel):
 class Answer(BaseModel):
     """The structured answer of every dream question; each prompt says which `action` values it takes."""
 
+    model_config = ConfigDict(json_schema_extra=extract._require("quotes"))
+
     action: Literal["fix", "new", "none", "contradicts"] = "none"
     type: str | None = None
     fields: dict[str, Any] | None = None
     cites: list[str] = Field(default_factory=list)  # suggest: the #ids it rests on
-    quotes: list[str] = Field(default_factory=list)  # word for word, from a source, the report or the memories
+    quotes: list[str] = Field(default_factory=list, description="REQUIRED for fix, new and contradicts: passages "
+                              "copied word for word from a tool output, the report or the memories")
     reason: str = ""
 
 
@@ -222,7 +225,7 @@ class _Dreamer:
                         outs.append((c["name"], out))
                     msgs.append({"role": "tool", "content": out, "tool_call_id": c.get("id") or c["name"]})
         try:
-            ans = self.mem.llm.with_structured_output(Answer).invoke(msgs)
+            ans = extract.structured(self.mem.llm, Answer).invoke(msgs)
             return (ans if isinstance(ans, Answer) else None), outs
         except ValueError:
             return None, outs
@@ -371,6 +374,8 @@ class _Dreamer:
         types = [n for n, t in self.mem.project.types.items() if not t.scopes or "workspace" in t.scopes]
         groups: list[list[Row]] = []
         for r in _rows(self.mem, self.ws, "status = 'active' AND scope = 'user' AND type = ANY(%s)", [types]):
+            if guessed(r):  # F9: a guess is never team memory, however many people guessed it
+                continue
             for g in groups:
                 head = g[0]
                 if (head["type"] == r["type"] and reconcile.subjects(head["entities"], self.iso)

@@ -26,7 +26,14 @@ defaults < `memhub.yaml` < `MEMHUB_*` env < `Memory(config={...})`. Every call c
 `run_id` (bound once by `scope()`), checked before any SQL or model call.
 
 Every write is reconciled: a duplicate on the same machines merges its evidence, a keyed slot is updated (or raises a
-`CONFLICT` when a person set it), and memories on different machines never merge.
+`CONFLICT` when a person set it), and memories on different machines never merge. A value said before the one in force
+(an old session backfilled late) is dropped as `stale`, never written over a newer one. Two writers of one slot
+reconcile in turn. Every memory has an `owner`: the person who brought it, kept on every version and shown `@user_id`
+on team pages (a dream proposal is owned by the reviewer who approves it).
+
+A guess is never team memory: a statement the user hedges ("I guess", "could be", "maybe", ...) is dropped as `guess`
+from a conversation and kept as a flag from a team page; in personal memory it is kept as `[inferred]` and cannot be
+promoted.
 
 Review: a type's `review:` in memory.md wins, else the project's `review: none | workspace | all` (default
 `workspace`). A row let in without a person gets `reviewed_by="auto"`; a `CONFLICT` always waits.
@@ -60,7 +67,8 @@ mem = Memory(db=pool, llm=AzureChatOpenAI(azure_deployment="gpt-4o", azure_ad_to
              config={"memory": "memory.md", "embedding_dim": 1536})
 ```
 
-The app installs `azure-identity`, `langchain-openai` and `psycopg-pool` itself.
+The app installs `azure-identity`, `langchain-openai` and `psycopg-pool` itself. Pass the models as they are: memhub
+asks for structured output by function calling (OpenAI's default strict json_schema mode refuses its free-form fields).
 
 ## memory.md reference
 

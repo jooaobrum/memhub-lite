@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -92,17 +93,23 @@ def test_scenario_2_prompt_carries_types_and_ids(maint, llm):
     llm.queue.append(Extraction(candidates=[]))
     maint.scope(**IDS).add(CHAT, infer=True)
     text = llm.prompts[0][0][1]
-    assert text.startswith("Maintenance assistant.") and f"[{ID[0]}] user: P-101 is vibrating" in text
-    assert "machine_fact" in text and "keys: model, seal" in text and "require: {\"outcome\": \"solved\"}" in text
+    assert text.startswith("Maintenance assistant.") and re.search(rf"\[{ID[0]}\] \(2026-\d\d-\d\d \d\d:\d\d\) user: P-101 is vibrating", text)
+    assert "machine_fact" in text and "key is one of: model, seal" in text and "require: {\"outcome\": \"solved\"}" in text
 
 
 # --- S2 -------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("quotes", [[], [{"message_id": "nope", "quote": "night shift"}],
+@pytest.mark.parametrize("quotes", [[], [{"message_id": "nope", "quote": "I work on sundays"}],
                                     [q(1, "I am on day shift")]])
 def test_ungrounded(project, quotes):
     assert one({**C5, "quotes": quotes}, project).startswith("ungrounded: ")
+
+
+def test_misquoted_id_is_grounded_by_its_words(project):
+    """A quote copied word for word under a wrong `message_id` is found by its words (small models mis-copy ids)."""
+    kept = one({**C5, "quotes": [{"message_id": "nope", "quote": "night shift"}]}, project)
+    assert not isinstance(kept, str) and kept.quotes[0].message_id == ID[0]
 
 
 def test_one_good_quote_is_enough(project):
@@ -136,7 +143,9 @@ def test_field_reasons(project, c, code):
 
 
 def test_entity_and_area_reasons(project, tmp_path):
-    assert one({**C5, "entities": [{"type": "line", "id": "L2"}]}, project).startswith("unknown_entity: ")
+    # F8: an entity of an undeclared type is invented by the model: left off, the memory kept
+    kept = one({**C5, "entities": [{"type": "line", "id": "L2"}]}, project)
+    assert not isinstance(kept, str) and all(e["type"] != "line" for e in kept.entities)
     assert one({**C3, "area": "valves"}, project).startswith("unknown_area: ")  # strict: true
     kept = one({**C3, "area": "pumps"}, project)
     assert kept.areas == ["pumps"]

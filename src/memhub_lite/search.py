@@ -1,7 +1,7 @@
 """Hybrid search: a keyword leg next to the vector leg, fused by reciprocal rank (F3), and subject tiers (F4).
 
-Fixed constants (F3 door 4, lean cut #8): weights 1.0 / 1.0, RRF K = 60, keyword max_df 0.5, legs of
-`max(4 * top_k, 20)` rows, keywords of at least 2 characters.
+Fixed constants (F3 door 4, lean cut #8): weights 1.0 / 1.0, RRF K = 60, keyword max_df 0.5 (only over at least
+MAX_DF_ROWS searchable rows), legs of `max(4 * top_k, 20)` rows, keywords of at least 2 characters.
 """
 from __future__ import annotations
 
@@ -18,6 +18,9 @@ Row = dict[str, Any]
 RRF_K = 60
 WEIGHTS = (1.0, 1.0)  # vector, keyword
 MAX_DF = 0.5
+# max_df tells a common word ("pump") from a rare one only over enough rows; over a small workspace, a filtered
+# search or a widen tier, it would drop the very code searched for (3 rows, 2 with "E47")
+MAX_DF_ROWS = 20
 LANGUAGES = ("en", "fr", "it")
 _TOKEN = re.compile(r"[^\W_]+(?:[-_/.][^\W_]+)*")  # letters and digits, joined inside a token by - _ / .
 
@@ -54,14 +57,14 @@ def query_keywords(query: str, stopwords: list[str] | tuple[str, ...] = ()) -> l
 
 def keyword_rank(rows: list[Row], keywords: list[str], *, searchable: int, limit: int) -> list[Row]:
     """Keyword hits, best first. `rows` hold a keyword as a substring; a hit holds it as a whole token. A keyword held
-    by more than `MAX_DF` of the `searchable` rows is ignored. A row scores the sum of
+    by more than `MAX_DF` of the `searchable` rows is ignored when there are at least `MAX_DF_ROWS` of them. A row scores the sum of
     `ln(1 + (N - df + 0.5) / (df + 0.5))` over the kept keywords it holds; ties go to the higher similarity."""
     if searchable <= 0 or not keywords:
         return []
     held = [(row, set(tokens(row["content"])) & set(keywords)) for row in rows]
     df = {kw: sum(1 for _, found in held if kw in found) for kw in keywords}
     idf = {kw: math.log(1 + (searchable - df[kw] + 0.5) / (df[kw] + 0.5))
-           for kw in keywords if df[kw] / searchable <= MAX_DF}
+           for kw in keywords if searchable < MAX_DF_ROWS or df[kw] / searchable <= MAX_DF}
     scored = [(sum(idf.get(kw, 0.0) for kw in found), row) for row, found in held]
     scored = [(s, row) for s, row in scored if s > 0]
     scored.sort(key=lambda sr: (-sr[0], -sr[1]["similarity"]))
