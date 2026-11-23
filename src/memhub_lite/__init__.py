@@ -9,6 +9,7 @@ from memhub_lite.memory import (
     Memory,
     NotFound,
     Page,
+    PageChange,
     Record,
     SchemaError,
     ScopedMemory,
@@ -17,4 +18,4 @@ from memhub_lite.memory import (
 )
 
 __all__ = ["ConfigError", "Dropped", "Event", "Forbidden", "Hit", "MemhubError", "Memory", "NotFound", "Page",
-           "Record", "SchemaError", "ScopedMemory", "ValidationError", "WriteResult"]
+           "PageChange", "Record", "SchemaError", "ScopedMemory", "ValidationError", "WriteResult"]
