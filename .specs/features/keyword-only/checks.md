@@ -11,8 +11,8 @@ Plan: `.specs/features/keyword-only/plan.md`
 **C1** - `Memory(db=, llm=)` (no embedder argument) starts; `add`, `propose`, `approve(fields=)` and `update` store only NULL vectors (AC 1)
 Proof: `uv run pytest tests/test_no_embedder.py -k "test_no_embedder_stores_null_vectors"`
 
-**C2** - Keyword search: `E47 again?` → exactly the E47 row, `matched_by keyword`, `similarity None`; only stopwords → `[]`; `hybrid=True` the same (AC 2)
-Proof: `uv run pytest tests/test_no_embedder.py -k "test_keyword_search"`
+**C2** - Keyword search: `E47 again?` → exactly the E47 row, `matched_by keyword`, `similarity None`; only stopwords → `[]`; `hybrid=True` the same; with `search.hybrid: false` in config the keyword leg still runs (AC 2)
+Proof: `uv run pytest tests/test_no_embedder.py -k "test_keyword_search or test_config_hybrid_false_still_keyword"`
 
 **C3** - Two P-101 rows that both hold E47, searched with a P-101 filter, are both found (no common-keyword cut) (AC 2)
 Proof: `uv run pytest tests/test_no_embedder.py -k "test_common_keyword_kept_without_vectors"`

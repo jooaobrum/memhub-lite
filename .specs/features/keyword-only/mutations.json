@@ -10,7 +10,7 @@
   "file": "src/memhub_lite/search.py",
   "old": "    keywords = query_keywords(query, stopwords) if hybrid or vector is None else []",
   "new": "    keywords = query_keywords(query, stopwords) if hybrid else []",
-  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_keyword_search\"",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_keyword_search or test_config_hybrid_false_still_keyword\"",
   "label": "keyword-only search follows hybrid (C2)"
  },
  {

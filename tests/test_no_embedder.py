@@ -70,6 +70,14 @@ def test_common_keyword_kept_without_vectors(kw, k):
     assert sorted(h.id for h in hits) == sorted(rows)
 
 
+def test_config_hybrid_false_still_keyword(pool, llm, cfg):
+    """`search.hybrid: false` in config with no embedder: the keyword leg is the only one there is, so it runs."""
+    mem = Memory(db=pool, llm=llm, config={**cfg, "memory": str(PLANT), "search": {"hybrid": False}})
+    m = mem.scope(**IDS)
+    a = m.add("P-101 trips on E47").events[0].id
+    assert [h.id for h in m.search("E47")] == [a]
+
+
 def test_hybrid_false_needs_an_embedder(kw, k, pool):
     k.add("P-101 trips on E47")
     pool.checkouts = 0
