@@ -11,7 +11,7 @@ from fakes import FakeChatModel
 
 from memhub_lite import ConfigError, MemhubError, ValidationError
 from memhub_lite.config import read_project, resolve
-from memhub_lite.extract import check_line, messages
+from memhub_lite.extract import LineAnswer, check_line, messages
 
 PLANT = Path(__file__).parent / "fixtures" / "plant.md"
 P101 = {"type": "machine", "id": "P-101"}
@@ -246,3 +246,43 @@ def test_remember_context_setting_rule(bad):
     with pytest.raises(ConfigError) as err:
         resolve({"ingestion": {"remember_context": bad}}, environ={})
     assert "ingestion.remember_context" in str(err.value)
+
+
+class _Refused(Exception):
+    status_code = 400
+
+
+class _Reasoning:
+    """A chat model whose Chat Completions endpoint refuses function tools, as gpt-5.6-luna does."""
+
+    use_responses_api = None
+
+    def __init__(self, via: bool = False, log: list | None = None, message: str = "use /v1/responses") -> None:
+        self.via, self.log, self.message = via, [] if log is None else log, message
+
+    def model_copy(self, update):
+        return _Reasoning(update["use_responses_api"], self.log, self.message)
+
+    def with_structured_output(self, schema, method=None):
+        return self
+
+    def bind_tools(self, tools):
+        return self
+
+    def invoke(self, *_args, **_kwargs):
+        self.log.append(self.via)
+        if not self.via:
+            raise _Refused(f"Function tools with reasoning_effort are not supported: {self.message}")
+        return "answer"
+
+
+def test_function_tools_routed_through_the_responses_api():
+    """A model refusing function tools on Chat Completions is asked through the Responses API, then directly."""
+    from memhub_lite.extract import structured, with_tools
+    llm = _Reasoning()
+    assert structured(llm, LineAnswer).invoke("x") == "answer" and llm.log == [False, True]
+    assert structured(llm, LineAnswer).invoke("x") == "answer" and llm.log == [False, True, True]
+    assert with_tools(llm, []).invoke("x") == "answer"
+    other = _Reasoning(message="something else")
+    with pytest.raises(_Refused):  # any other refusal is the caller's
+        structured(other, LineAnswer).invoke("x")

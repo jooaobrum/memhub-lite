@@ -29,6 +29,7 @@ How to run and the scenario catalog: [README.md](README.md). Per-scenario outcom
 | F-9 | A hedged quote is never team memory: dropped as `guess` (conversation), a flag (team page); `[inferred]` in personal memory, never promoted | T15, P11, seen live in L01 |
 | F-3 | Keyword max_df applies only over at least 20 searchable rows | T07b, T08b |
 | F-4 | Every memory has an `owner` (schema v5, back-filled), kept on every version, `(date) @owner` on team pages; a dream proposal is owned by its approver; one advisory lock per reconcile slot | T14, P10, `tests/test_store.py::test_version_4_tables_gain_owner` |
+| gpt-5.6-luna | Its Chat Completions endpoint refuses function tools with reasoning (HTTP 400): memhub retries through the Responses API on a copy of the model (AD-051); a field the model adds that the type does not declare is left off | L00b, L00d, L05 with a plain `ChatOpenAI(model="gpt-5.6-luna")`; L04 with the agent on gpt-5.6-luna (`use_responses_api=True`, app side) |
 
 Open, not in the fix list: F-2 (who confirmed a merge), F-5 (dream compares team rows of one author only), F-13 (a
 line on the wrong machine's page), F-11, F-12. The table below is the original audit.

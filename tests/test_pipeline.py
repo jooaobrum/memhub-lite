@@ -283,3 +283,9 @@ def test_fake_queue_shared_with_judge():
     """Guard for the tests above: the judge is the same fake, so a test whose candidates reach the judge band would
     consume extraction answers. None of them does (no non-keyed peer is written twice)."""
     assert FakeChatModel().queue == []
+
+
+def test_undeclared_fields_from_the_model_are_left_off(project):
+    """A field the model adds that the type does not declare is left off; the declared ones are checked."""
+    kept = one({**C5, "fields": {**C5["fields"], "machine": "P-101"}}, project)
+    assert not isinstance(kept, str) and "machine" not in kept.checked["payload"]

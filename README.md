@@ -68,7 +68,10 @@ mem = Memory(db=pool, llm=AzureChatOpenAI(azure_deployment="gpt-4o", azure_ad_to
 ```
 
 The app installs `azure-identity`, `langchain-openai` and `psycopg-pool` itself. Pass the models as they are: memhub
-asks for structured output by function calling (OpenAI's default strict json_schema mode refuses its free-form fields).
+asks for structured output by function calling (OpenAI's default strict json_schema mode refuses its free-form fields). A
+reasoning model whose Chat Completions endpoint refuses function tools (e.g. `gpt-5.6-luna`) is asked through the
+Responses API instead, on a copy of your model. An agent you build on such a model yourself (deepagents) needs
+`ChatOpenAI(model=..., use_responses_api=True)`.
 
 ## memory.md reference
 

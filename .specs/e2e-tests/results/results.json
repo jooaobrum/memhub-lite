@@ -2,7 +2,7 @@
  {
   "id": "test_01_config.py::test_c01_defaults",
   "outcome": "passed",
-  "seconds": 1.08,
+  "seconds": 0.25,
   "xfail": null,
   "error": null,
   "doc": "C01: with only the required table/dim/memory set, every other setting is its documented default.",
@@ -11,7 +11,7 @@
  {
   "id": "test_01_config.py::test_c02_every_key_from_each_layer",
   "outcome": "passed",
-  "seconds": 1.19,
+  "seconds": 0.28,
   "xfail": null,
   "error": null,
   "doc": "C02: every key can be set in memhub.yaml, in MEMHUB_* env and in the code dict, and reads back as given.",
@@ -38,7 +38,7 @@
  {
   "id": "test_01_config.py::test_c03_precedence_chain",
   "outcome": "passed",
-  "seconds": 0.89,
+  "seconds": 0.16,
   "xfail": null,
   "error": null,
   "doc": "C03: defaults < yaml < env < code, key by key; nested siblings from different layers merge, not replace.",
@@ -47,7 +47,7 @@
  {
   "id": "test_01_config.py::test_c04_config_as_path_and_config_file",
   "outcome": "passed",
-  "seconds": 1.21,
+  "seconds": 0.23,
   "xfail": null,
   "error": null,
   "doc": "C04: `config=` a str path, a Path, or a dict with `config_file:`; the file's relative `memory:` resolves next to",
@@ -56,7 +56,7 @@
  {
   "id": "test_01_config.py::test_c05_memory_path_relative_to_cwd_from_code_and_env",
   "outcome": "passed",
-  "seconds": 1.05,
+  "seconds": 0.5,
   "xfail": null,
   "error": null,
   "doc": "C05: a relative `memory:` from code or env resolves against the working directory.",
@@ -65,7 +65,7 @@
  {
   "id": "test_01_config.py::test_c06_review_in_memory_md",
   "outcome": "passed",
-  "seconds": 0.43,
+  "seconds": 0.22,
   "xfail": null,
   "error": null,
   "doc": "C06: memory.md's `review:` sits above defaults; code still overrides it; yaml and memory.md both setting it is",
@@ -74,7 +74,7 @@
  {
   "id": "test_01_config.py::test_c07_env_parsing_and_unrelated_env",
   "outcome": "passed",
-  "seconds": 0.57,
+  "seconds": 0.13,
   "xfail": null,
   "error": null,
   "doc": "C07: env values are YAML scalars (bool, float, list); MEMHUB_ names that are not settings are ignored.",
@@ -173,7 +173,7 @@
  {
   "id": "test_01_config.py::test_c08_refused_settings[cfg10-setting dream.max_pending]",
   "outcome": "passed",
-  "seconds": 0.02,
+  "seconds": 0.01,
   "xfail": null,
   "error": null,
   "doc": "C08: every bad value or unknown key is a ConfigError naming the key and the layer, before any table exists.",
@@ -227,7 +227,7 @@
  {
   "id": "test_01_config.py::test_c09_refused_yaml_files",
   "outcome": "passed",
-  "seconds": 0.01,
+  "seconds": 0.02,
   "xfail": null,
   "error": null,
   "doc": "C09: memhub.yaml that is not YAML, not a mapping, or names an unknown key is refused naming the file; a bad env",
@@ -326,7 +326,7 @@
  {
   "id": "test_01_config.py::test_c11_constructor_arguments",
   "outcome": "passed",
-  "seconds": 0.43,
+  "seconds": 0.14,
   "xfail": null,
   "error": null,
   "doc": "C11: db is a psycopg Connection or a pool; an async connection, a bad llm/embedder/judge is a TypeError; a",
@@ -335,7 +335,7 @@
  {
   "id": "test_01_config.py::test_c12_embedding_dim_mismatches",
   "outcome": "passed",
-  "seconds": 1.05,
+  "seconds": 0.39,
   "xfail": null,
   "error": null,
   "doc": "C12: an embedder whose size differs from embedding_dim is refused on the first write; reopening a prefix with",
@@ -350,7 +350,7 @@
  {
   "id": "test_01_config.py::test_c13_table_prefix_isolates_two_memories",
   "outcome": "passed",
-  "seconds": 0.8,
+  "seconds": 0.31,
   "xfail": null,
   "error": null,
   "doc": "C13: two Memory objects on one database with different table_prefix never see each other's rows.",
@@ -359,7 +359,7 @@
  {
   "id": "test_01_config.py::test_c14_review_rule[none-active-active]",
   "outcome": "passed",
-  "seconds": 1.54,
+  "seconds": 0.15,
   "xfail": null,
   "error": null,
   "doc": "C14: project review none/workspace/all routes a type with no `review:` of its own (fact, workspace and user).",
@@ -368,7 +368,7 @@
  {
   "id": "test_01_config.py::test_c14_review_rule[workspace-candidate-active]",
   "outcome": "passed",
-  "seconds": 0.39,
+  "seconds": 0.21,
   "xfail": null,
   "error": null,
   "doc": "C14: project review none/workspace/all routes a type with no `review:` of its own (fact, workspace and user).",
@@ -377,7 +377,7 @@
  {
   "id": "test_01_config.py::test_c14_review_rule[all-candidate-candidate]",
   "outcome": "passed",
-  "seconds": 0.58,
+  "seconds": 0.29,
   "xfail": null,
   "error": null,
   "doc": "C14: project review none/workspace/all routes a type with no `review:` of its own (fact, workspace and user).",
@@ -386,7 +386,7 @@
  {
   "id": "test_01_config.py::test_c15_custom_approver_role",
   "outcome": "passed",
-  "seconds": 1.37,
+  "seconds": 0.16,
   "xfail": null,
   "error": null,
   "doc": "C15: roles.approve names the role that may change workspace memories and review.",
@@ -395,7 +395,7 @@
  {
   "id": "test_01_config.py::test_c16_search_settings",
   "outcome": "passed",
-  "seconds": 2.93,
+  "seconds": 0.42,
   "xfail": null,
   "error": null,
   "doc": "C16: search.hybrid false turns the keyword leg off; search.stopwords drops a query word; min_similarity cuts",
@@ -404,7 +404,7 @@
  {
   "id": "test_01_config.py::test_c17_reconcile_duplicate_threshold",
   "outcome": "passed",
-  "seconds": 1.28,
+  "seconds": 0.22,
   "xfail": null,
   "error": null,
   "doc": "C17: reconcile.duplicate decides when two close texts are one memory (MERGE) or two (ADD).",
@@ -413,7 +413,7 @@
  {
   "id": "test_01_config.py::test_c18_segment_max_user_turns",
   "outcome": "passed",
-  "seconds": 2.31,
+  "seconds": 0.49,
   "xfail": null,
   "error": null,
   "doc": "C18: extraction.segment_max_user_turns cuts a 16-turn conversation into ceil(16/n) model calls.",
@@ -428,7 +428,7 @@
  {
   "id": "test_01_config.py::test_c19_remember_context",
   "outcome": "passed",
-  "seconds": 1.1,
+  "seconds": 0.2,
   "xfail": null,
   "error": null,
   "doc": "C19: ingestion.remember_context is the window a page line is checked against: a user quote older than the",
@@ -437,7 +437,7 @@
  {
   "id": "test_02_index_middleware.py::test_x01_index_on_every_model_call",
   "outcome": "passed",
-  "seconds": 0.19,
+  "seconds": 0.16,
   "xfail": null,
   "error": null,
   "doc": "X01: every model call of a turn carries the index: team pages with counts, the caller's personal pages.",
@@ -448,7 +448,7 @@
  {
   "id": "test_02_index_middleware.py::test_x02_index_isolates_workspaces_and_users",
   "outcome": "passed",
-  "seconds": 0.32,
+  "seconds": 0.12,
   "xfail": null,
   "error": null,
   "doc": "X02: fabB's index never lists fabA pages (same machine id P-101, other model); bruno sees no personal page of",
@@ -457,7 +457,7 @@
  {
   "id": "test_02_index_middleware.py::test_x03_agent_reads_the_page_the_index_names",
   "outcome": "passed",
-  "seconds": 0.64,
+  "seconds": 0.19,
   "xfail": null,
   "error": null,
   "doc": "X03: the agent picks the page from the index, reads it, and answers from it (CR-32 for fabA, NK-80 for fabB).",
@@ -466,7 +466,7 @@
  {
   "id": "test_02_index_middleware.py::test_x04_write_back_refreshes_the_index_in_the_same_turn",
   "outcome": "passed",
-  "seconds": 0.36,
+  "seconds": 0.21,
   "xfail": null,
   "error": null,
   "doc": "X04: the user says a new fact; the agent writes a new page; the next model call of the same turn already lists",
@@ -475,7 +475,7 @@
  {
   "id": "test_02_index_middleware.py::test_x05_agent_line_without_user_words_is_a_flag",
   "outcome": "passed",
-  "seconds": 0.19,
+  "seconds": 0.12,
   "xfail": null,
   "error": null,
   "doc": "X05: a line the user never said (the agent's own guess) is kept as a flag for review, not as memory.",
@@ -484,7 +484,7 @@
  {
   "id": "test_02_index_middleware.py::test_x06_pending_team_line_enters_index_after_approval",
   "outcome": "passed",
-  "seconds": 0.9,
+  "seconds": 0.27,
   "xfail": null,
   "error": null,
   "doc": "X06: a blind whole-page write over an existing page is refused (stale stamp); after reading it, the appended",
@@ -493,7 +493,7 @@
  {
   "id": "test_02_index_middleware.py::test_x07_search_hits_in_the_index",
   "outcome": "passed",
-  "seconds": 0.38,
+  "seconds": 0.11,
   "xfail": null,
   "error": null,
   "doc": "X07: with search_top_k the index also carries the top memories for the last user message (recall with no tool",
@@ -502,7 +502,7 @@
  {
   "id": "test_02_index_middleware.py::test_x08_memory_outage_does_not_break_the_agent",
   "outcome": "passed",
-  "seconds": 0.13,
+  "seconds": 0.05,
   "xfail": null,
   "error": null,
   "doc": "X08: with the database pool closed the index says memory is unavailable and the agent still answers.",
@@ -559,7 +559,7 @@
  {
   "id": "test_03_conversations.py::test_t02_thread_watermark",
   "outcome": "passed",
-  "seconds": 0.25,
+  "seconds": 0.2,
   "xfail": null,
   "error": null,
   "doc": "T02: the same thread again writes nothing and calls no model; two more turns are the only messages extracted;",
@@ -604,7 +604,7 @@
  {
   "id": "test_03_conversations.py::test_t03_workspaces_are_isolated",
   "outcome": "passed",
-  "seconds": 0.24,
+  "seconds": 0.05,
   "xfail": null,
   "error": null,
   "doc": "T03: fabA and fabB both have a P-101 with different models; nothing crosses: get, get_all, search, pages.",
@@ -613,7 +613,7 @@
  {
   "id": "test_03_conversations.py::test_t04_personal_memory_is_private_team_memory_shared",
   "outcome": "passed",
-  "seconds": 1.11,
+  "seconds": 0.08,
   "xfail": null,
   "error": null,
   "doc": "T04: a technician's profile and notes are theirs alone; machine facts are the team's.",
@@ -622,7 +622,7 @@
  {
   "id": "test_03_conversations.py::test_t05_evidence_and_versions",
   "outcome": "passed",
-  "seconds": 0.13,
+  "seconds": 0.02,
   "xfail": null,
   "error": null,
   "doc": "T05: the model fact said by 3 people is one memory (3 versions, one per run); the seal slot shows ADD, MERGE,",
@@ -643,7 +643,7 @@
  {
   "id": "test_03_conversations.py::test_t05b_each_person_keeps_their_quote",
   "outcome": "skipped",
-  "seconds": 0.28,
+  "seconds": 0.02,
   "xfail": "FINDING F-2: evidence entries are deduplicated by message hash (role, text, timestamp) and a MERGE copies run_id/user_id of the target: three people saying the same sentence leave one quote and no trace of who confirmed it",
   "error": null,
   "doc": "T05b: the model fact said by ana, bruno and carla keeps 3 quotes (one per person).",
@@ -652,7 +652,7 @@
  {
   "id": "test_03_conversations.py::test_t06_review_queue_approve_reject",
   "outcome": "passed",
-  "seconds": 0.56,
+  "seconds": 0.28,
   "xfail": null,
   "error": null,
   "doc": "T06: each lead's queue holds that fab's candidates; a technician cannot review; approve makes them searchable;",
@@ -671,7 +671,7 @@
  {
   "id": "test_03_conversations.py::test_t07_search_keywords_then_embeddings[keywords]",
   "outcome": "passed",
-  "seconds": 2.37,
+  "seconds": 0.47,
   "xfail": null,
   "error": null,
   "doc": "T07: the same questions in both phases: exact tokens (codes, parts) are found by keywords alone; paraphrases",
@@ -718,7 +718,7 @@
  {
   "id": "test_03_conversations.py::test_t07_search_keywords_then_embeddings[embeddings]",
   "outcome": "passed",
-  "seconds": 0.83,
+  "seconds": 0.21,
   "xfail": null,
   "error": null,
   "doc": "T07: the same questions in both phases: exact tokens (codes, parts) are found by keywords alone; paraphrases",
@@ -767,7 +767,7 @@
  {
   "id": "test_03_conversations.py::test_t08_widen_tiers",
   "outcome": "passed",
-  "seconds": 1.07,
+  "seconds": 0.42,
   "xfail": null,
   "error": null,
   "doc": "T08: widen=True on P-101 returns P-101's memories, then its model CR-32's (another unit's), then general.",
@@ -776,7 +776,7 @@
  {
   "id": "test_03_conversations.py::test_t08b_widen_broader_tier_by_keyword",
   "outcome": "passed",
-  "seconds": 11.21,
+  "seconds": 1.89,
   "xfail": null,
   "error": null,
   "doc": "T08b: keywords only: the model tier finds the CR-32 known issue by its word \"impeller\".",
@@ -785,7 +785,7 @@
  {
   "id": "test_03_conversations.py::test_t07b_keyword_search_in_a_small_workspace",
   "outcome": "passed",
-  "seconds": 0.99,
+  "seconds": 0.51,
   "xfail": null,
   "error": null,
   "doc": "T07b: a new workspace with 3 memories, 2 holding \"E47\": searching \"E47\" by keywords finds both.",
@@ -794,18 +794,18 @@
  {
   "id": "test_03_conversations.py::test_t09_pages",
   "outcome": "passed",
-  "seconds": 0.6,
+  "seconds": 0.23,
   "xfail": null,
   "error": null,
   "doc": "T09: team README lists every page; a machine page links its model; the model page lists its units; a personal",
   "facts": {
-   "readme": "# Memory (fabA-WA)\n<!-- memhub \u00b7 rendered 2026-11-23T20:32:20Z \u00b7 stamp 9c57a59fe3f8 \u00b7 read-only view, rebuilt from the database -->\n\n## Pages\n- machine/C-201.md: 1 memory, last 2026-11-23\n- machine/P-101.md: 4 memories, last 2026-11-23\n- machine/P-102.md: 2 memories, last 2026-11-23\n- model/CR-32.md: 1 memory, last 2026-11-23\n- general.md: 2 memories, last 2026-11-23\n"
+   "readme": "# Memory (fabA-WA)\n<!-- memhub \u00b7 rendered 2026-11-23T20:57:32Z \u00b7 stamp 9c57a59fe3f8 \u00b7 read-only view, rebuilt from the database -->\n\n## Pages\n- machine/C-201.md: 1 memory, last 2026-11-23\n- machine/P-101.md: 4 memories, last 2026-11-23\n- machine/P-102.md: 2 memories, last 2026-11-23\n- model/CR-32.md: 1 memory, last 2026-11-23\n- general.md: 2 memories, last 2026-11-23\n"
   }
  },
  {
   "id": "test_03_conversations.py::test_t10_manage_update_conflict",
   "outcome": "passed",
-  "seconds": 0.13,
+  "seconds": 0.18,
   "xfail": null,
   "error": null,
   "doc": "T10: owners edit their notes; a technician cannot edit a team fact; a lead's edit is a person's value, so a later",
@@ -814,7 +814,7 @@
  {
   "id": "test_03_conversations.py::test_t11_delete_and_delete_all",
   "outcome": "passed",
-  "seconds": 0.22,
+  "seconds": 0.11,
   "xfail": null,
   "error": null,
   "doc": "T11: soft delete archives (history kept); hard delete erases; delete_all erases only the caller's personal rows",
@@ -823,7 +823,7 @@
  {
   "id": "test_03_conversations.py::test_t12_promote_personal_to_team",
   "outcome": "passed",
-  "seconds": 0.16,
+  "seconds": 0.06,
   "xfail": null,
   "error": null,
   "doc": "T12: a technician shares a personal note with the team; it is reconciled and routed like any team write.",
@@ -832,7 +832,7 @@
  {
   "id": "test_03_conversations.py::test_t13_bad_model_output",
   "outcome": "passed",
-  "seconds": 0.53,
+  "seconds": 0.49,
   "xfail": null,
   "error": null,
   "doc": "T13: a model that answers garbage twice drops that slice with `bad_output`; the other slice is kept. The",
@@ -844,7 +844,7 @@
  {
   "id": "test_03_conversations.py::test_t14_two_technicians_at_once",
   "outcome": "passed",
-  "seconds": 0.79,
+  "seconds": 1.95,
   "xfail": null,
   "error": null,
   "doc": "T14: two technicians of one fab ingest the same model fact at the same moment from two connections.",
@@ -855,7 +855,7 @@
  {
   "id": "test_03_conversations.py::test_t15_a_guess_is_not_stored_as_a_fact",
   "outcome": "passed",
-  "seconds": 0.52,
+  "seconds": 0.33,
   "xfail": null,
   "error": null,
   "doc": "T15: \"I guess P-102 lubricant could be ISO VG 68\" never becomes an active team fact.",
@@ -864,7 +864,7 @@
  {
   "id": "test_04_behavior.py::test_p01_reviewer_edits_while_approving",
   "outcome": "passed",
-  "seconds": 0.14,
+  "seconds": 0.24,
   "xfail": null,
   "error": null,
   "doc": "P01: approve(fields=) writes the reviewer's version (created_by reviewer:<id>); the proposed text stays in",
@@ -873,7 +873,7 @@
  {
   "id": "test_04_behavior.py::test_p02_correct_own_pending_proposal",
   "outcome": "passed",
-  "seconds": 0.33,
+  "seconds": 0.11,
   "xfail": null,
   "error": null,
   "doc": "P02: a technician corrects their own pending proposal (memory_id=): version 2 waits, version 1 is archived;",
@@ -882,7 +882,7 @@
  {
   "id": "test_04_behavior.py::test_p03_subject_ids_are_normalised",
   "outcome": "passed",
-  "seconds": 0.2,
+  "seconds": 0.11,
   "xfail": null,
   "error": null,
   "doc": "P03: \"p 101\", \"p_101\" and \"P-101\" are one machine on add, search filters and pages.",
@@ -891,7 +891,7 @@
  {
   "id": "test_04_behavior.py::test_p04_page_line_widens_then_narrows",
   "outcome": "passed",
-  "seconds": 0.46,
+  "seconds": 0.17,
   "xfail": null,
   "error": null,
   "doc": "P04: the same line written on P-102's page widens P-101's memory (never a copy); removing it from P-102 takes",
@@ -900,7 +900,7 @@
  {
   "id": "test_04_behavior.py::test_p05_injected_page_line_is_refused",
   "outcome": "passed",
-  "seconds": 0.03,
+  "seconds": 0.02,
   "xfail": null,
   "error": null,
   "doc": "P05: a page line carrying a prompt injection is refused without a model call.",
@@ -909,7 +909,7 @@
  {
   "id": "test_04_behavior.py::test_p06_filters_statuses_and_types",
   "outcome": "passed",
-  "seconds": 0.15,
+  "seconds": 0.12,
   "xfail": null,
   "error": null,
   "doc": "P06: search and get_all filter by type, entity and status; an unknown type, entity type or status is refused.",
@@ -918,7 +918,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>0]",
   "outcome": "passed",
-  "seconds": 0.02,
+  "seconds": 0.01,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -927,7 +927,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>1]",
   "outcome": "passed",
-  "seconds": 0.02,
+  "seconds": 0.01,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -936,7 +936,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>2]",
   "outcome": "passed",
-  "seconds": 0.15,
+  "seconds": 0.01,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -972,7 +972,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>6]",
   "outcome": "passed",
-  "seconds": 0.02,
+  "seconds": 0.01,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -981,7 +981,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>7]",
   "outcome": "passed",
-  "seconds": 0.02,
+  "seconds": 0.01,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -990,7 +990,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>8]",
   "outcome": "passed",
-  "seconds": 0.02,
+  "seconds": 0.01,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -1008,7 +1008,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>10]",
   "outcome": "passed",
-  "seconds": 0.01,
+  "seconds": 0.02,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -1026,7 +1026,7 @@
  {
   "id": "test_04_behavior.py::test_p07_refused_calls_touch_nothing[<lambda>12]",
   "outcome": "passed",
-  "seconds": 0.01,
+  "seconds": 0.02,
   "xfail": null,
   "error": null,
   "doc": "P07: a call with a missing id, an unknown type, bad fields, a scope the type forbids, bad messages or a bad",
@@ -1071,7 +1071,7 @@
  {
   "id": "test_04_behavior.py::test_p08_unknown_memory_ids",
   "outcome": "passed",
-  "seconds": 0.03,
+  "seconds": 0.06,
   "xfail": null,
   "error": null,
   "doc": "P08: an id that is not a uuid, or a uuid of nothing, is NotFound for get/history/update/delete/approve.",
@@ -1089,7 +1089,7 @@
  {
   "id": "test_04_behavior.py::test_p10_every_team_memory_has_an_owner",
   "outcome": "passed",
-  "seconds": 0.17,
+  "seconds": 0.18,
   "xfail": null,
   "error": null,
   "doc": "P10 (F4): a team memory is owned by the person who brought it, on every version, shown `@user` on its page;",
@@ -1107,7 +1107,7 @@
  {
   "id": "test_05_dream.py::test_d01_due_reasons",
   "outcome": "passed",
-  "seconds": 0.19,
+  "seconds": 0.29,
   "xfail": null,
   "error": null,
   "doc": "D01: quiet right after writes; due once quiet with >= min_new rows; time after a dream; material when nothing",
@@ -1124,7 +1124,7 @@
  {
   "id": "test_05_dream.py::test_d02_not_due_is_skipped_force_runs",
   "outcome": "passed",
-  "seconds": 0.18,
+  "seconds": 0.44,
   "xfail": null,
   "error": null,
   "doc": "D02: dream() when not due writes nothing and says why; force=True runs anyway; bad arguments are refused.",
@@ -1133,7 +1133,7 @@
  {
   "id": "test_05_dream.py::test_d03_report_wrong_fixed_from_docs_then_approved",
   "outcome": "passed",
-  "seconds": 1.33,
+  "seconds": 0.25,
   "xfail": null,
   "error": null,
   "doc": "D03: an agent reports C-201's seal is wrong; the dream checks the manual (docs tool), proposes the fix grounded",
@@ -1150,7 +1150,7 @@
  {
   "id": "test_05_dream.py::test_d04_rejected_fix_closes_the_report",
   "outcome": "passed",
-  "seconds": 3.5,
+  "seconds": 0.58,
   "xfail": null,
   "error": null,
   "doc": "D04: a fix grounded only in the report itself is proposed; the lead rejects it; the report is noted \"fix",
@@ -1159,7 +1159,7 @@
  {
   "id": "test_05_dream.py::test_d05_report_missing_becomes_a_candidate",
   "outcome": "passed",
-  "seconds": 0.29,
+  "seconds": 0.33,
   "xfail": null,
   "error": null,
   "doc": "D05: an agent reports missing knowledge (no memory id, a subject, a suggestion): a new candidate waits.",
@@ -1168,7 +1168,7 @@
  {
   "id": "test_05_dream.py::test_d06_injected_tool_output_is_dropped",
   "outcome": "passed",
-  "seconds": 0.39,
+  "seconds": 0.15,
   "xfail": null,
   "error": null,
   "doc": "D06: a tool whose output carries a prompt injection: nothing is proposed, the drop and the note say why.",
@@ -1177,7 +1177,7 @@
  {
   "id": "test_05_dream.py::test_d07_failing_tool_and_unreadable_answer",
   "outcome": "passed",
-  "seconds": 2.66,
+  "seconds": 0.24,
   "xfail": null,
   "error": null,
   "doc": "D07: a tool that raises is an answer (\"error: ...\"), not a crash; an unreadable model answer leaves the report",
@@ -1186,7 +1186,7 @@
  {
   "id": "test_05_dream.py::test_d08_tool_budget",
   "outcome": "passed",
-  "seconds": 3.21,
+  "seconds": 0.62,
   "xfail": null,
   "error": null,
   "doc": "D08: tool_budget caps tool calls across one dream; once spent, the dream goes on without tools.",
@@ -1199,7 +1199,7 @@
  {
   "id": "test_05_dream.py::test_d09_ttl_expiry",
   "outcome": "passed",
-  "seconds": 0.63,
+  "seconds": 0.48,
   "xfail": null,
   "error": null,
   "doc": "D09: past the note's 7d ttl: a personal note on no machine is archived; a personal note on a machine and a team",
@@ -1214,7 +1214,7 @@
  {
   "id": "test_05_dream.py::test_d10_overlap_user_merge_team_archive_proposal",
   "outcome": "passed",
-  "seconds": 0.29,
+  "seconds": 0.36,
   "xfail": null,
   "error": null,
   "doc": "D10: two copies of one personal note merge into the older (the newer archived); two copies of one team fact",
@@ -1223,7 +1223,7 @@
  {
   "id": "test_05_dream.py::test_d10b_team_duplicates_from_two_authors",
   "outcome": "skipped",
-  "seconds": 0.47,
+  "seconds": 0.38,
   "xfail": "FINDING F-5: the dream compares team rows only when they have the same author (_same checks user_id for workspace rows too): duplicates two people imported are never seen",
   "error": null,
   "doc": "D10b: two copies of one team fact written by two different people get an archive proposal.",
@@ -1232,7 +1232,7 @@
  {
   "id": "test_05_dream.py::test_d11_contradiction",
   "outcome": "passed",
-  "seconds": 0.32,
+  "seconds": 0.54,
   "xfail": null,
   "error": null,
   "doc": "D11: two close team facts about the same machine with different numbers get one contradiction flag; a later",
@@ -1241,7 +1241,7 @@
  {
   "id": "test_05_dream.py::test_d12_promote_what_three_people_noted",
   "outcome": "passed",
-  "seconds": 0.99,
+  "seconds": 1.34,
   "xfail": null,
   "error": null,
   "doc": "D12: the note all 3 technicians of fabA keep is proposed to the team once (waiting for review); a second dream",
@@ -1252,7 +1252,7 @@
  {
   "id": "test_05_dream.py::test_d13_suggest_a_pattern",
   "outcome": "passed",
-  "seconds": 0.28,
+  "seconds": 0.32,
   "xfail": null,
   "error": null,
   "doc": "D13: a machine with >= suggest_min team memories, two sharing a failure mode, gets one suggestion citing them.",
@@ -1263,7 +1263,7 @@
  {
   "id": "test_05_dream.py::test_d14_backpressure",
   "outcome": "passed",
-  "seconds": 1.03,
+  "seconds": 1.24,
   "xfail": null,
   "error": null,
   "doc": "D14: with max_pending=1, once one dream proposal waits the next dream makes no new proposal and says so.",
@@ -1276,7 +1276,7 @@
  {
   "id": "test_05_dream.py::test_d15_lease",
   "outcome": "passed",
-  "seconds": 0.16,
+  "seconds": 0.12,
   "xfail": null,
   "error": null,
   "doc": "D15: a dream already running (lease held) makes a second one skip; an expired lease is taken over.",
@@ -1285,7 +1285,7 @@
  {
   "id": "test_05_dream.py::test_d16_crash_clears_lease_keeps_watermark",
   "outcome": "passed",
-  "seconds": 0.14,
+  "seconds": 0.34,
   "xfail": null,
   "error": null,
   "doc": "D16: a model error mid-dream raises; the lease is cleared and the watermark not moved, so the next dream runs",
@@ -1294,7 +1294,7 @@
  {
   "id": "test_05_dream.py::test_d17_one_workspace_and_never_an_active_team_row",
   "outcome": "passed",
-  "seconds": 0.32,
+  "seconds": 0.31,
   "xfail": null,
   "error": null,
   "doc": "D17: a dream of fabA changes no fabB row; every team row a dream writes waits (candidate/flag) or archives.",
@@ -1312,7 +1312,7 @@
  {
   "id": "test_06_backfill.py::test_b01_backfill_sessions",
   "outcome": "passed",
-  "seconds": 0.17,
+  "seconds": 0.11,
   "xfail": null,
   "error": null,
   "doc": "B01: every session goes through add(infer=True) under its user and thread; memories keep the trace date",
@@ -1346,7 +1346,7 @@
  {
   "id": "test_06_backfill.py::test_b02_second_run_writes_nothing",
   "outcome": "passed",
-  "seconds": 0.14,
+  "seconds": 0.08,
   "xfail": null,
   "error": null,
   "doc": "B02: running the backfill again writes no row and calls no model.",
@@ -1355,7 +1355,7 @@
  {
   "id": "test_06_backfill.py::test_b03_a_grown_session_reads_only_new_traces",
   "outcome": "passed",
-  "seconds": 0.27,
+  "seconds": 0.15,
   "xfail": null,
   "error": null,
   "doc": "B03: a session with a new trace since the last run: only the new messages are extracted.",
@@ -1364,7 +1364,7 @@
  {
   "id": "test_06_backfill.py::test_b04_dry_run_on_a_copy_prefix",
   "outcome": "passed",
-  "seconds": 0.61,
+  "seconds": 0.78,
   "xfail": null,
   "error": null,
   "doc": "B04: the documented dry run: backfill into a copy prefix, read dropped and queue(), then the real prefix.",
@@ -1377,7 +1377,7 @@
  {
   "id": "test_06_backfill.py::test_b05_backfilled_memory_serves_live_users",
   "outcome": "passed",
-  "seconds": 0.15,
+  "seconds": 0.22,
   "xfail": null,
   "error": null,
   "doc": "B05: after the backfill a live technician finds the old knowledge and the page shows its original date.",
@@ -1386,7 +1386,7 @@
  {
   "id": "test_06_backfill.py::test_b06_failed_model_mid_backfill",
   "outcome": "passed",
-  "seconds": 0.39,
+  "seconds": 0.31,
   "xfail": null,
   "error": null,
   "doc": "B06: a model that cannot answer for one session drops it as bad_output; the other sessions are kept.",
@@ -1404,7 +1404,7 @@
  {
   "id": "test_07_openai_live.py::test_l00_plain_chatopenai_works",
   "outcome": "passed",
-  "seconds": 4.15,
+  "seconds": 4.41,
   "xfail": null,
   "error": null,
   "doc": "L00 (F6 fixed): `ChatOpenAI(model=...)` passed as is learns from a chat and saves a page line (memhub asks for",
@@ -1412,13 +1412,13 @@
    "events": [
     "model: CR-32"
    ],
-   "page_line": "saved #fbf33b52: seal: Flowserve SK-20"
+   "page_line": "saved #21063865: seal: Flowserve SK-20"
   }
  },
  {
   "id": "test_07_openai_live.py::test_l00b_cheaper_and_newer_models_learn_from_a_chat[gpt-4o-mini]",
   "outcome": "passed",
-  "seconds": 8.09,
+  "seconds": 7.87,
   "xfail": null,
   "error": null,
   "doc": "L00b (F7): gpt-4o-mini and gpt-6-luna learn from a 10-turn chat now that quotes are required and types are",
@@ -1436,30 +1436,75 @@
   }
  },
  {
-  "id": "test_07_openai_live.py::test_l00b_cheaper_and_newer_models_learn_from_a_chat[gpt-6-luna]",
+  "id": "test_07_openai_live.py::test_l00b_cheaper_and_newer_models_learn_from_a_chat[gpt-5.6-luna]",
   "outcome": "passed",
-  "seconds": 9.94,
+  "seconds": 9.28,
   "xfail": null,
   "error": null,
   "doc": "L00b (F7): gpt-4o-mini and gpt-6-luna learn from a 10-turn chat now that quotes are required and types are",
   "facts": {
-   "model": "gpt-6-luna",
+   "model": "gpt-5.6-luna",
    "events": [
-    "profile: night shift",
+    "profile: Works the night shift on this site.",
     "machine_fact: model: CR-32",
-    "known_issue: P-102 vibrates above 3000 rpm - bearing wear within a month (vibration/noise)",
-    "fix: no flow at start -> clogged strainer -> cleaned the strainer",
+    "known_issue: P-102 vibrates above 3000 rpm and develops bearing wear within a month. - Bearing wear within a month. (vibration/noise)",
+    "fix: P-101 had no flow at start. -> Clogged strainer. -> Cleaned the strainer.",
     "note: Check the oil level on C-201 every Monday.",
-    "fault_code: E47: contactor K1 failed",
+    "fault_code: E47: Contactor K1 failed.",
     "machine_fact: seal: Flowserve SK-20"
    ],
    "dropped": []
   }
  },
  {
+  "id": "test_07_openai_live.py::test_l00b_cheaper_and_newer_models_learn_from_a_chat[gpt-6-luna]",
+  "outcome": "passed",
+  "seconds": 10.38,
+  "xfail": null,
+  "error": null,
+  "doc": "L00b (F7): gpt-4o-mini and gpt-6-luna learn from a 10-turn chat now that quotes are required and types are",
+  "facts": {
+   "model": "gpt-6-luna",
+   "events": [
+    "profile: Night shift on this site",
+    "machine_fact: model: CR-32",
+    "known_issue: Vibrates above 3000 rpm - Bearing wear within a month (vibration/noise)",
+    "fix: No flow at start -> Clogged strainer -> Cleaned the strainer",
+    "note: Check the oil level on C-201 every Monday",
+    "fault_code: E47: Contactor K1 failed",
+    "machine_fact: seal: Flowserve SK-20"
+   ],
+   "dropped": []
+  }
+ },
+ {
+  "id": "test_07_openai_live.py::test_l00d_a_page_line_is_checked[gpt-4.1-mini]",
+  "outcome": "passed",
+  "seconds": 1.98,
+  "xfail": null,
+  "error": null,
+  "doc": "L00d: the page line check (one structured call per line) works with the model passed as is; gpt-5.6-luna is",
+  "facts": {
+   "model": "gpt-4.1-mini",
+   "line": "saved #cac09e4a: seal: Flowserve SK-20"
+  }
+ },
+ {
+  "id": "test_07_openai_live.py::test_l00d_a_page_line_is_checked[gpt-5.6-luna]",
+  "outcome": "passed",
+  "seconds": 2.98,
+  "xfail": null,
+  "error": null,
+  "doc": "L00d: the page line check (one structured call per line) works with the model passed as is; gpt-5.6-luna is",
+  "facts": {
+   "model": "gpt-5.6-luna",
+   "line": "saved #1a83dbc2: seal: Flowserve SK-20"
+  }
+ },
+ {
   "id": "test_07_openai_live.py::test_l00c_a_solved_fix_is_learned_from_a_chat",
   "outcome": "passed",
-  "seconds": 2.9,
+  "seconds": 2.63,
   "xfail": null,
   "error": null,
   "doc": "L00c (F8 fixed): \"fixed P-101: no flow at start caused by a clogged strainer; cleaned the strainer, solved.\"",
@@ -1473,7 +1518,7 @@
  {
   "id": "test_07_openai_live.py::test_l01_real_extraction_from_team_conversations",
   "outcome": "passed",
-  "seconds": 23.22,
+  "seconds": 21.64,
   "xfail": null,
   "error": null,
   "doc": "L01: one 16-turn conversation per fab (ana in fabA, diego in fabB): each fab learns its own P-101 model; no",
@@ -1483,13 +1528,14 @@
      "events": [
       "profile:ADD:night shift",
       "machine_fact:ADD:model: CR-32",
+      "known_issue:PENDING:P-102 keeps vibrates above 3000 rpm, bearing wear within a month - bearing wear within a month (vibration/noise)",
       "fix:PENDING:no flow at start -> clogged strainer -> cleaned the strainer",
       "fault_code:PENDING:E47: contactor K1 failed",
+      "note:ADD:check the oil level on C-201 every monday",
       "machine_fact:ADD:seal: Flowserve SK-20",
       "safety:PENDING:lock out the motor before opening any pump"
      ],
      "dropped": [
-      "invalid_fields: known_issue: impact: must not be empty",
       "guess: the user only guessed it ('P-102 lubricant could be ISO VG 68'); a guess is never t",
       "assistant_only: every quote is from the assistant"
      ]
@@ -1502,13 +1548,9 @@
       "fix:PENDING:no flow at start -> clogged strainer -> cleaned the strainer",
       "fault_code:PENDING:E52: low suction pressure",
       "machine_fact:ADD:seal: John Crane T21",
-      "note:ADD:check the oil level on C-202 every monday",
       "safety:PENDING:wear a face shield when bleeding the hydraulic line"
      ],
-     "dropped": [
-      "guess: the user only guessed it ('I guess M-301 lubricant could be ISO VG 68'); a guess is",
-      "assistant_only: every quote is from the assistant"
-     ]
+     "dropped": []
     }
    }
   }
@@ -1516,7 +1558,7 @@
  {
   "id": "test_07_openai_live.py::test_l02_real_thread_runs_once",
   "outcome": "passed",
-  "seconds": 5.26,
+  "seconds": 5.96,
   "xfail": null,
   "error": null,
   "doc": "L02: the same thread again writes nothing.",
@@ -1525,7 +1567,7 @@
  {
   "id": "test_07_openai_live.py::test_l03_keywords_then_real_embeddings",
   "outcome": "passed",
-  "seconds": 3.64,
+  "seconds": 3.44,
   "xfail": null,
   "error": null,
   "doc": "L03: the same memories and questions, keywords only then real embeddings: exact codes are found by both,",
@@ -1557,21 +1599,21 @@
  {
   "id": "test_07_openai_live.py::test_l04_real_agent_reads_and_writes_memory",
   "outcome": "passed",
-  "seconds": 8.82,
+  "seconds": 8.35,
   "xfail": null,
   "error": null,
   "doc": "L04: a gpt-4o-mini deep agent with MemhubBackend and the index middleware answers from memory and saves what",
   "facts": {
    "read_tools": [
-    "@@ lines 1-15 of 15 @@\n# Memory: P-101 (fabA-WA)\n<!-- memhub \u00b7 rendered 2026-11-23T20:34:40Z \u00b7 stamp 6f669f5141ef \u00b7 read-only view, rebuilt from the database -->\nmodel: CR-32 \u2192 model/CR-32.md\n\n## How to read this\n- Each line is one memory: `#<id> [provenance] text (date)`. Quoted text is the user's own words; copy it, never paraphrase.\n- Provenance: [said] quoted from the user \u00b7 [reviewed] approve",
-    "@@ lines 1-14 of 14 @@\n# Memory: general (fabA-WA)\n<!-- memhub \u00b7 rendered 2026-11-23T20:34:40Z \u00b7 stamp b806af2adba0 \u00b7 read-only view, rebuilt from the database -->\n\n## How to read this\n- Each line is one memory: `#<id> [provenance] text (date)`. Quoted text is the user's own words; copy it, never paraphrase.\n- Provenance: [said] quoted from the user \u00b7 [reviewed] approved by a person \u00b7 [inferred] a"
+    "@@ lines 1-15 of 15 @@\n# Memory: P-101 (fabA-WA)\n<!-- memhub \u00b7 rendered 2026-11-23T21:00:00Z \u00b7 stamp e77ff8234f9e \u00b7 read-only view, rebuilt from the database -->\nmodel: CR-32 \u2192 model/CR-32.md\n\n## How to read this\n- Each line is one memory: `#<id> [provenance] text (date)`. Quoted text is the user's own words; copy it, never paraphrase.\n- Provenance: [said] quoted from the user \u00b7 [reviewed] approve",
+    "@@ lines 1-14 of 14 @@\n# Memory: general (fabA-WA)\n<!-- memhub \u00b7 rendered 2026-11-23T21:00:00Z \u00b7 stamp d903a1b0f74d \u00b7 read-only view, rebuilt from the database -->\n\n## How to read this\n- Each line is one memory: `#<id> [provenance] text (date)`. Quoted text is the user's own words; copy it, never paraphrase.\n- Provenance: [said] quoted from the user \u00b7 [reviewed] approved by a person \u00b7 [inferred] a"
    ],
    "index": "<memory_index>\nTeam memory /memories/team/fabA-WA/:\n- machine/P-101.md: 1 memory, last 2026-11-23\n- model/CR-32.md: 1 memory, last 2026-11-23\n- general.md: 1 memory, last 2026-11-23\nYour memory /memories/user/ana/:\n(no pages yet)\nmachine/<ID>.md and model/<ID>.md hold what is known about one machine or model; general.md holds plant-wide knowledge (fault codes, safety rules). Read the pages a question touches with read_file before answering. Save what the user tells you as a line on the page it is about.\n</memory_index>",
    "answer": "Pump P-101 is model CR-32. Fault code E47 means \"contactor K1 failed.\"",
    "save_answer": "I have saved that the seal of machine C-201 is Flowserve SK-24.",
    "save_tools": [
     "Error: not found",
-    "Updated file /memories/team/fabA-WA/machine/C-201.md\nsaved #c7e0761b: seal: Flowserve SK-24"
+    "Updated file /memories/team/fabA-WA/machine/C-201.md\nsaved #55418f05: seal: Flowserve SK-24"
    ],
    "saved": [
     [
@@ -1584,7 +1626,7 @@
  {
   "id": "test_07_openai_live.py::test_l05_real_dream_triage_with_a_docs_tool[gpt-4.1-mini]",
   "outcome": "passed",
-  "seconds": 4.93,
+  "seconds": 6.22,
   "xfail": null,
   "error": null,
   "doc": "L05: an agent reports a wrong seal; the real model checks the docs tool and proposes the fix, grounded in the",
@@ -1594,7 +1636,7 @@
     "fixes": 1
    },
    "drops": [],
-   "tool_calls": 1,
+   "tool_calls": 2,
    "queue": [
     [
      "flag",
@@ -1610,7 +1652,7 @@
  {
   "id": "test_07_openai_live.py::test_l05_real_dream_triage_with_a_docs_tool[gpt-4.1]",
   "outcome": "passed",
-  "seconds": 5.1,
+  "seconds": 5.49,
   "xfail": null,
   "error": null,
   "doc": "L05: an agent reports a wrong seal; the real model checks the docs tool and proposes the fix, grounded in the",
@@ -1636,7 +1678,7 @@
  {
   "id": "test_07_openai_live.py::test_l05_real_dream_triage_with_a_docs_tool[gpt-4o]",
   "outcome": "passed",
-  "seconds": 4.21,
+  "seconds": 5.16,
   "xfail": null,
   "error": null,
   "doc": "L05: an agent reports a wrong seal; the real model checks the docs tool and proposes the fix, grounded in the",
@@ -1646,7 +1688,33 @@
     "fixes": 1
    },
    "drops": [],
-   "tool_calls": 2,
+   "tool_calls": 3,
+   "queue": [
+    [
+     "flag",
+     "the C-201 seal looks outdated after the overhaul"
+    ],
+    [
+     "candidate",
+     "seal: Flowserve SK-24"
+    ]
+   ]
+  }
+ },
+ {
+  "id": "test_07_openai_live.py::test_l05_real_dream_triage_with_a_docs_tool[gpt-5.6-luna]",
+  "outcome": "passed",
+  "seconds": 8.99,
+  "xfail": null,
+  "error": null,
+  "doc": "L05: an agent reports a wrong seal; the real model checks the docs tool and proposes the fix, grounded in the",
+  "facts": {
+   "counts": {
+    "triaged": 1,
+    "fixes": 1
+   },
+   "drops": [],
+   "tool_calls": 3,
    "queue": [
     [
      "flag",
@@ -1662,7 +1730,7 @@
  {
   "id": "test_07_openai_live.py::test_l06_real_backfill",
   "outcome": "passed",
-  "seconds": 7.64,
+  "seconds": 7.25,
   "xfail": null,
   "error": null,
   "doc": "L06: two past sessions backfilled with the real model keep their dates; a second run writes nothing.",

@@ -59,7 +59,7 @@ def test_l00_plain_chatopenai_works(live, record):
     record(events=[e.content for e in res.events], page_line=ch.line)
 
 
-@pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-6-luna"])
+@pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-5.6-luna", "gpt-6-luna"])
 def test_l00b_cheaper_and_newer_models_learn_from_a_chat(live, record, model):
     """L00b (F7): gpt-4o-mini and gpt-6-luna learn from a 10-turn chat now that quotes are required and types are
     listed as declared: the model fact is kept, nothing is dropped as ungrounded."""
@@ -69,6 +69,17 @@ def test_l00b_cheaper_and_newer_models_learn_from_a_chat(live, record, model):
            dropped=[d.reason[:100] for d in res.dropped])
     assert any("CR-32" in e.content for e in res.events)
     assert not [d for d in res.dropped if d.reason.startswith(("ungrounded", "bad_output", "invalid_fields"))]
+
+
+@pytest.mark.parametrize("model", [CHAT, "gpt-5.6-luna"])
+def test_l00d_a_page_line_is_checked(live, record, model):
+    """L00d: the page line check (one structured call per line) works with the model passed as is; gpt-5.6-luna is
+    answered through the Responses API (its Chat Completions endpoint refuses function tools with reasoning)."""
+    ana = who(live(llm=chat(model)), "fabA-WA", "ana")
+    [ch] = ana.write_page("machine/P-102.md", "seal: Flowserve SK-20\n",
+                          messages=[{"role": "user", "content": "Please note P-102 seal is Flowserve SK-20."}])
+    record(model=model, line=ch.line)
+    assert ch.kind == "saved", ch.line
 
 
 def test_l00c_a_solved_fix_is_learned_from_a_chat(live, record):
@@ -182,7 +193,11 @@ def test_l04_real_agent_reads_and_writes_memory(live, record):
     lia.propose("fault_code", {"code": "E47", "meaning": "contactor K1 failed"}, approve=True)
     backend = mod.MemhubBackend(mem, workspace_from=lambda c: c["ws"], user_from=lambda c: c["user"])
     # the agent itself uses plain tool calling
-    agent = create_deep_agent(model=ChatOpenAI(model=AGENT, temperature=0), system_prompt=SYSTEM.format(ws="fabA-WA"),
+    # the agent's model is the app's, handed to deepagents: a reasoning model (gpt-5.6-luna) needs the Responses API
+    # for tool calls there, so the app sets it; memhub routes its own calls itself
+    reasoning = AGENT.startswith(("gpt-5", "gpt-6"))
+    model = ChatOpenAI(model=AGENT, use_responses_api=True) if reasoning else ChatOpenAI(model=AGENT, temperature=0)
+    agent = create_deep_agent(model=model, system_prompt=SYSTEM.format(ws="fabA-WA"),
                               middleware=[MemoryIndexMiddleware(mem, workspace_from=lambda c: c["ws"],
                                                                 user_from=lambda c: c["user"])],
                               backend=CompositeBackend(default=StateBackend(), routes={"/memories/": backend}))
@@ -191,7 +206,9 @@ def test_l04_real_agent_reads_and_writes_memory(live, record):
     def turn(text):
         out = agent.invoke({"messages": [HumanMessage(text)]}, {"configurable": {"thread_id": uuid.uuid4().hex}},
                            context=ctx)
-        return out["messages"][-1].content, [m.content for m in out["messages"] if isinstance(m, ToolMessage)]
+        last = out["messages"][-1].content  # the Responses API answers in text blocks
+        text = last if isinstance(last, str) else " ".join(b.get("text", "") for b in last if isinstance(b, dict))
+        return text, [m.content for m in out["messages"] if isinstance(m, ToolMessage)]
     answer, tools = turn("What model is pump P-101, and what does fault E47 mean?")
     record(read_tools=[t[:400] for t in tools], index=MemoryIndexMiddleware(mem, workspace_from="fabA-WA",
                                                                             user_from="ana").index("fabA-WA", "ana"))
@@ -211,7 +228,7 @@ def test_l04_real_agent_reads_and_writes_memory(live, record):
 
 @pytest.mark.parametrize("model", [
     CHAT,  # F-10: quotes now required in the dream's answer schema
-    "gpt-4.1", "gpt-4o"])
+    "gpt-4.1", "gpt-4o", "gpt-5.6-luna"])
 def test_l05_real_dream_triage_with_a_docs_tool(live, record, model):
     """L05: an agent reports a wrong seal; the real model checks the docs tool and proposes the fix, grounded in the
     bulletin; the old value stays until review."""

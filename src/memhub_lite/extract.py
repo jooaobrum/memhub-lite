@@ -31,12 +31,46 @@ HEDGE = re.compile(r"\b(i guess|i think|i suppose|i assume|i believe|not sure|un
                    r"might|could be|may be|likely|seems?|apparently)\b", re.IGNORECASE)
 
 
-def structured(llm: Any, schema: Any) -> Any:
-    """`llm.with_structured_output(schema)` answered by function calling when the model takes `method=`."""
+def _fc(llm: Any, schema: Any) -> Any:
     try:
         return llm.with_structured_output(schema, method="function_calling")
     except (TypeError, ValueError, NotImplementedError):
         return llm.with_structured_output(schema)
+
+
+_RESPONSES: set[int] = set()  # models whose function tools work only through the Responses API
+
+
+class _Routed:
+    """A call that first goes the model's usual way; a reasoning model whose Chat Completions endpoint refuses function
+    tools (HTTP 400 naming `/v1/responses`, e.g. gpt-5.6-luna) is asked once more through the Responses API, and from
+    then on directly (`use_responses_api` on a copy of the app's model; the model itself is not changed)."""
+
+    def __init__(self, llm: Any, build: Any) -> None:
+        self.llm, self.build = llm, build
+
+    def invoke(self, *args: Any, **kwargs: Any) -> Any:
+        if id(self.llm) not in _RESPONSES:
+            try:
+                return self.build(self.llm).invoke(*args, **kwargs)
+            except Exception as exc:
+                if not (getattr(exc, "status_code", None) == 400 and "responses" in str(exc).lower()
+                        and getattr(self.llm, "use_responses_api", True) is not True
+                        and callable(getattr(self.llm, "model_copy", None))):
+                    raise
+                _RESPONSES.add(id(self.llm))
+        return self.build(self.llm.model_copy(update={"use_responses_api": True})).invoke(*args, **kwargs)
+
+
+def structured(llm: Any, schema: Any) -> Any:
+    """`llm.with_structured_output(schema)` answered by function calling when the model takes `method=` (F6), through
+    the Responses API when the model needs it for function tools."""
+    return _Routed(llm, lambda m: _fc(m, schema))
+
+
+def with_tools(llm: Any, tools: list[Any]) -> Any:
+    """`llm.bind_tools(tools)`, routed like `structured`."""
+    return _Routed(llm, lambda m: m.bind_tools(tools))
 
 
 def _require(*names: str) -> Any:
@@ -240,8 +274,8 @@ def ground(c: Candidate, part: list[Message], project: Any, defaults: list[dict[
     spec = project.types.get(c.type)
     if spec is None:
         return f"invalid_fields: unknown type {c.type!r}"
-    try:
-        checked = schema.check(spec, c.fields)
+    try:  # a field the type does not declare is the model's addition (the page's machine, say): left off
+        checked = schema.check(spec, {k: v for k, v in c.fields.items() if k in spec.fields})
     except ValidationError as exc:
         return f"{exc.code}: {exc}"
     # an entity of a type memory.md does not declare is invented: left off, the memory kept (F8)

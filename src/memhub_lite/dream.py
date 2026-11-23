@@ -204,7 +204,7 @@ class _Dreamer:
         msgs: list[Any] = [{"role": "user", "content": prompt}]
         outs: list[tuple[str, str]] = []
         if self.tools:
-            bound, by = self.mem.llm.bind_tools(self.tools), {t.name: t for t in self.tools}
+            bound, by = extract.with_tools(self.mem.llm, self.tools), {t.name: t for t in self.tools}
             for _ in range(self.s.tool_calls):
                 if self.budget <= 0:
                     self.report.notes += [] if "tool budget spent" in self.report.notes else ["tool budget spent"]
