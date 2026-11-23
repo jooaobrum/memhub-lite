@@ -36,6 +36,18 @@ m.add(messages, infer=True, thread_id=session)    # a thread is extracted once: 
 
 See `examples/maintenance/review.py` and `examples/maintenance/backfill_mlflow.py` (past MLflow sessions).
 
+Pages (for a file-based agent such as deepagents): memory read as files, rebuilt from the database on every read.
+
+```python
+page = m.render("machine/P-101.md")              # README.md, general.md or <isolate entity type>/<id>.md
+page.text                                         # sections per memory.md type, `· also P-102`, `## From model CR-32`
+m.render("README.md", personal=True)              # the caller's own memories; the team folder is the default
+```
+
+A line an agent writes is checked against what the user said with `memhub_lite.extract.check_line(llm, project,
+line, messages, scope=, subjects=)`: one model call, at most one memory, kept only with a quote from a user message.
+Subject ids are normalised everywhere: `p 205`, `p_205` and `P-205` are one machine.
+
 `db` is a `psycopg.Connection` or any pool with `.connection()`; memhub never closes it. Settings come
 from defaults < `memhub.yaml` < `MEMHUB_*` env < `Memory(config={...})`.
 

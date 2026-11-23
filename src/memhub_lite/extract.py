@@ -194,6 +194,7 @@ def ground(c: Candidate, part: list[Message], project: Any, defaults: list[dict[
     entities = [e.model_dump() for e in c.entities]
     if bad := [e["type"] for e in entities if e["type"] not in project.entities]:
         return f"unknown_entity: {bad[0]!r} (memory.md declares {', '.join(project.entities) or 'none'})"
+    entities = schema.subjects(entities, [n for n, mode in project.entities.items() if mode["isolate"]])
     named = {e["type"] for e in entities}
     entities += [e for e in defaults if e["type"] not in named]  # entities= is a default, not an override (AD-024)
     by_id = {m.id: m for m in part}
