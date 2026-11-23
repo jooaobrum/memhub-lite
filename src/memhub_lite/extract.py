@@ -58,6 +58,17 @@ def messages(data: Any) -> list[Message]:
     return out
 
 
+def unseen(msgs: list[Message], last_id: str | None, count: int = 0) -> list[Message]:
+    """F8 door 3: the messages after a thread's watermark. The last extracted message is looked for at its stored
+    position, else at its last occurrence; a thread that no longer holds it was rewritten: every message is new."""
+    if last_id is None:
+        return msgs
+    if 0 < count <= len(msgs) and msgs[count - 1].id == last_id:
+        return msgs[count:]
+    at = next((i for i in range(len(msgs) - 1, -1, -1) if msgs[i].id == last_id), None)
+    return msgs if at is None else msgs[at + 1:]
+
+
 def slices(msgs: list[Message], max_user_turns: int) -> list[list[Message]]:
     """At most `max_user_turns` user messages per slice; other messages stay with the user turn before them."""
     out: list[list[Message]] = [[]]

@@ -10,6 +10,7 @@ import pytest
 from memhub_lite import Memory
 
 PLANT = Path(__file__).parent / "fixtures" / "plant.md"
+REVIEW_MD = Path(__file__).parent / "fixtures" / "review.md"  # one type per review rule (F6, F7)
 A42 = {"workspace_id": "plant-a", "user_id": "tech-42", "run_id": "ticket-881"}
 QUERY_SIM = 1.0
 
@@ -29,6 +30,19 @@ def seed(mem: Memory, content: str, *, sim: float | None = None, type: str = "fa
 
 def machine(mid: str) -> dict:
     return {"type": "machine", "id": mid}
+
+
+@pytest.fixture
+def make(pool, llm, emb, cfg):
+    """A `Memory` over review.md, with config overrides (e.g. `review="none"`)."""
+    def build(**config):
+        return Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "memory": str(REVIEW_MD), **config})
+    return build
+
+
+@pytest.fixture
+def rv(make):
+    return make()
 
 
 @pytest.fixture
