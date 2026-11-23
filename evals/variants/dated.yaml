@@ -1,0 +1,5 @@
+name: dated
+notes: plain_types, plus each message's timestamp in the extraction prompt, so "last week" can become a date.
+show_dates: true
+plain_types: true
+top_k: 10

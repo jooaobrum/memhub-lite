@@ -1,0 +1,4 @@
+name: plain_types
+notes: baseline with the type list shown as plain field names and kinds instead of JSON Schema properties.
+plain_types: true
+top_k: 10

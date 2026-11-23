@@ -1,0 +1,3 @@
+name: baseline
+notes: memhub-lite as shipped (no prompt patched), default settings, review off.
+top_k: 10

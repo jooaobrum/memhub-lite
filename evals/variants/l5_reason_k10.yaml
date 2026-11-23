@@ -1,0 +1,5 @@
+name: l5_reason_k10
+notes: L5 alone (answerer-side; use with `qa`) - 10 hits, the answerer reasons before its final answer line.
+top_k: 10
+answer_style: reason
+models: {chat: gpt-6-luna}

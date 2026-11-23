@@ -1,0 +1,5 @@
+name: search_wide
+notes: "read-side only (use with `qa --run`) - a lower vector floor and more hits for the answerer."
+config:
+  search: {min_similarity: 0.2}
+top_k: 20

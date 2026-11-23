@@ -1,0 +1,4 @@
+name: l4_k20
+notes: L4 (memhub-side, read; use with `qa`) - 20 hits to the answerer instead of 10.
+top_k: 20
+models: {chat: gpt-6-luna}

@@ -1,0 +1,5 @@
+name: l5_reason
+notes: L5 (answerer-side; use with `qa`) - l4_k20, and the answerer reasons before its final answer line.
+top_k: 20
+answer_style: reason
+models: {chat: gpt-6-luna}
