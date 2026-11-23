@@ -4,7 +4,7 @@
 Two memories are compared only when they are about the same isolated subjects (`entities: {machine: isolate}`), or
 about overlapping subjects within one `run_id` (AD-016). A keyed type has one slot per (owner, key, subjects): a new
 value updates it, unless a person set it (AD-019). Otherwise the same text or a similarity at or above `duplicate`
-merges, and a similarity inside `judge_band` asks the judge once (AD-022).
+merges, and a similarity inside `judge_band` asks the judge once (AD-022). With no embedder every similarity is None: only the same text merges.
 """
 from __future__ import annotations
 
@@ -83,9 +83,11 @@ def decide(new: New, peers: list[Row], *, isolated: list[str], duplicate: float,
     for row in rows:
         if same_text(row["content"], new.content):
             return Decision("merge", row, union(row["entities"], new.entities))
-    if rows and rows[0]["similarity"] >= duplicate:
+    if not rows or rows[0]["similarity"] is None:  # no embedder: only the same text merges
+        return Decision("add", entities=new.entities)
+    if rows[0]["similarity"] >= duplicate:
         return Decision("merge", rows[0], union(rows[0]["entities"], new.entities))
-    if rows and rows[0]["similarity"] >= judge_band[0] and judge is not None:
+    if rows[0]["similarity"] >= judge_band[0] and judge is not None:
         verdict = ask(judge, rows[0], new)
         if verdict == "same":
             return Decision("merge", rows[0], union(rows[0]["entities"], new.entities), judged=True)

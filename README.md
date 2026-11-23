@@ -21,6 +21,11 @@ m.search("E47 again?", filters={"entities": [p101]}, widen=True)  # machine, the
 m.update(mid, {"content": "..."}); m.delete(mid); m.delete_all()
 ```
 
+**Keyword-only (no embedder):** `Memory(db=pool, llm=chat_model)`. Nothing is embedded (vectors are stored as NULL),
+`search` runs the keyword leg only, and duplicates, keyed slots and rejected repeats are matched by text. Pages and the
+deepagents backend (its `grep` is a text match over pages) work the same. Pass an `embedder` later: old rows stay
+findable by keyword, and new ones get vectors.
+
 `db` is a `psycopg.Connection` or any pool with `.connection()`; memhub never opens or closes one. Settings come from
 defaults < `memhub.yaml` < `MEMHUB_*` env < `Memory(config={...})`. Every call carries `workspace_id`, `user_id` and
 `run_id` (bound once by `scope()`), checked before any SQL or model call.

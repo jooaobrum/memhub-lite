@@ -1,0 +1,51 @@
+[
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "        if self.embedder is None:\n            return None",
+  "new": "        if self.embedder is None:\n            return [0.0]",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_no_embedder_stores_null_vectors\"",
+  "label": "a missing embedder still writes a vector (C1)"
+ },
+ {
+  "file": "src/memhub_lite/search.py",
+  "old": "    keywords = query_keywords(query, stopwords) if hybrid or vector is None else []",
+  "new": "    keywords = query_keywords(query, stopwords) if hybrid else []",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_keyword_search\"",
+  "label": "keyword-only search follows hybrid (C2)"
+ },
+ {
+  "file": "src/memhub_lite/search.py",
+  "old": "                                    max_df=MAX_DF if vector is not None else 1.0)",
+  "new": "                                    max_df=MAX_DF)",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_common_keyword_kept_without_vectors\"",
+  "label": "keyword-only drops common keywords (C3)"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "        if hybrid is False and self.embedder is None:",
+  "new": "        if False:",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_hybrid_false_needs_an_embedder\"",
+  "label": "hybrid=False with no embedder is not refused (C4)"
+ },
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "    if not rows or rows[0][\"similarity\"] is None:  # no embedder: only the same text merges\n        return Decision(\"add\", entities=new.entities)",
+  "new": "    if not rows:\n        return Decision(\"add\", entities=new.entities)",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_same_text_merges_similar_text_does_not\"",
+  "label": "a None similarity reaches the duplicate test (C6)"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "or (r[\"similarity\"] is not None and r[\"similarity\"] >= self.settings.reconcile.duplicate)):",
+  "new": "or r[\"similarity\"] >= self.settings.reconcile.duplicate):",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_rejected_repeat_by_text\"",
+  "label": "a None similarity reaches the rejected threshold (C7)"
+ },
+ {
+  "file": "src/memhub_lite/store.py",
+  "old": "sql.SQL(where + \" AND embedding IS NOT NULL\")",
+  "new": "sql.SQL(where)",
+  "proof": "uv run pytest tests/test_no_embedder.py -k \"test_embedder_added_later\"",
+  "label": "the vector leg reads NULL-vector rows (C9)"
+ }
+]

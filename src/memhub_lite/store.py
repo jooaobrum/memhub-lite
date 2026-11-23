@@ -253,7 +253,7 @@ class Store:
         params.extend([vector_text(vector), limit])
         with self.tx() as cur:
             cur.execute(self._sql("SELECT " + ", ".join(READ_COLUMNS) + ", 1 - (embedding <=> %s::vector) AS "
-                                  "similarity FROM {memory} WHERE ") + sql.SQL(where)
+                                  "similarity FROM {memory} WHERE ") + sql.SQL(where + " AND embedding IS NOT NULL")
                         + sql.SQL(" ORDER BY embedding <=> %s::vector LIMIT %s"), params)
             return cur.fetchall()
 
@@ -405,12 +405,13 @@ def _ids(rows: Any) -> list[Any]:
     return [] if rows is None else list(rows) if isinstance(rows, (list, tuple)) else [rows]
 
 
-def vector_text(embedding: list[float]) -> str:
-    return "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+def vector_text(embedding: list[float] | None) -> str | None:
+    """A vector as pgvector text; None (no embedder) is SQL NULL, so every similarity to it is NULL too."""
+    return "[" + ",".join(repr(float(x)) for x in embedding) + "]" if embedding else None
 
 
-def parse_vector(text: str | None) -> list[float]:
-    return [float(x) for x in text.strip("[]").split(",")] if text else []
+def parse_vector(text: str | None) -> list[float] | None:
+    return [float(x) for x in text.strip("[]").split(",")] if text else None
 
 
 def _types_of(node: Node) -> set[str]:

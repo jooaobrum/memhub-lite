@@ -107,7 +107,7 @@ class Hit(Record):
     """A search hit (F3 door 2, F4 door 4): the record, its similarity (1 - cosine distance), which leg found it, and
     its tier when `widen=True`."""
 
-    similarity: float
+    similarity: float | None  # None with no embedder (or a row stored without a vector)
     matched_by: Literal["vector", "keyword", "both"]
     tier: Literal["subject", "broader", "general"] | None = None
 
@@ -157,11 +157,12 @@ def _memory_id(value: Any) -> uuid.UUID:
 class Memory:
     """memhub for one app. See the module docstring."""
 
-    def __init__(self, db: Any, llm: Any, embedder: Any, judge: Any = None,
+    def __init__(self, db: Any, llm: Any, embedder: Any = None, judge: Any = None,
                  config: str | Path | Mapping[str, Any] | None = None) -> None:
         _check_db(db)
         _check_model("llm", llm, "with_structured_output")
-        _check_model("embedder", embedder, "embed_query")
+        if embedder is not None:  # None: keyword-only memory, nothing is embedded (F15)
+            _check_model("embedder", embedder, "embed_query")
         if judge is not None:
             _check_model("judge", judge, "with_structured_output")
         self.settings: Settings
@@ -243,7 +244,10 @@ class Memory:
             raise ValidationError(f"scope {scope!r} is not allowed for {spec.name} (allowed: {', '.join(spec.scopes)})")
         return scope
 
-    def _embed(self, content: str) -> list[float]:
+    def _embed(self, content: str) -> list[float] | None:
+        """The content's vector, or None with no embedder (stored as NULL; search and merges go by text)."""
+        if self.embedder is None:
+            return None
         vector = list(self.embedder.embed_query(content))
         if len(vector) != self.settings.embedding_dim:
             raise ConfigError(f"the embedder returned {len(vector)} dimensions but embedding_dim is "
@@ -445,7 +449,7 @@ class Memory:
         for r in self.store.rejected(ctx.workspace_id, type, scope, owner, vector):
             if reconcile.comparable(new, r, self._isolated()) and (
                     reconcile.same_text(r["content"], new.content)
-                    or r["similarity"] >= self.settings.reconcile.duplicate):
+                    or (r["similarity"] is not None and r["similarity"] >= self.settings.reconcile.duplicate)):
                 return r
         return None
 
@@ -658,6 +662,9 @@ class Memory:
             raise ValidationError(f"top_k must be an int >= 1, not {top_k!r}")
         if hybrid is not None and not isinstance(hybrid, bool):
             raise ValidationError(f"hybrid must be True, False or None, not {hybrid!r}")
+        if hybrid is False and self.embedder is None:
+            raise ValidationError("hybrid=False searches by vector only, and this Memory has no embedder: "
+                                  "leave hybrid unset for a keyword search")
         if not isinstance(widen, bool):
             raise ValidationError(f"widen must be True or False, not {widen!r}")
         parsed = parse(filters, self._declared(), types=types, widen=widen)

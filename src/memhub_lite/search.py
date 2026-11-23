@@ -52,7 +52,8 @@ def query_keywords(query: str, stopwords: list[str] | tuple[str, ...] = ()) -> l
     return list(dict.fromkeys(t for t in tokens(query) if len(t) >= 2 and t not in drop))
 
 
-def keyword_rank(rows: list[Row], keywords: list[str], *, searchable: int, limit: int) -> list[Row]:
+def keyword_rank(rows: list[Row], keywords: list[str], *, searchable: int, limit: int,
+                 max_df: float = MAX_DF) -> list[Row]:
     """Keyword hits, best first. `rows` hold a keyword as a substring; a hit holds it as a whole token. A keyword held
     by more than `MAX_DF` of the `searchable` rows is ignored. A row scores the sum of
     `ln(1 + (N - df + 0.5) / (df + 0.5))` over the kept keywords it holds; ties go to the higher similarity."""
@@ -61,10 +62,10 @@ def keyword_rank(rows: list[Row], keywords: list[str], *, searchable: int, limit
     held = [(row, set(tokens(row["content"])) & set(keywords)) for row in rows]
     df = {kw: sum(1 for _, found in held if kw in found) for kw in keywords}
     idf = {kw: math.log(1 + (searchable - df[kw] + 0.5) / (df[kw] + 0.5))
-           for kw in keywords if df[kw] / searchable <= MAX_DF}
+           for kw in keywords if df[kw] / searchable <= max_df}
     scored = [(sum(idf.get(kw, 0.0) for kw in found), row) for row, found in held]
     scored = [(s, row) for s, row in scored if s > 0]
-    scored.sort(key=lambda sr: (-sr[0], -sr[1]["similarity"]))
+    scored.sort(key=lambda sr: (-sr[0], -_sim(sr[1])))
     return [row for _, row in scored[:limit]]
 
 
@@ -80,7 +81,12 @@ def fuse(vector_rows: list[Row], keyword_rows: list[Row]) -> list[Row]:
             hit["matched_by"], hit["_score"] = "both", hit["_score"] + score
         else:
             out[row["memory_id"]] = {**row, "matched_by": "keyword", "_score": score}
-    return sorted(out.values(), key=lambda r: (-r["_score"], -r["similarity"]))
+    return sorted(out.values(), key=lambda r: (-r["_score"], -_sim(r)))
+
+
+def _sim(row: Row) -> float:
+    """A row's similarity for tie-breaks; None (no embedder, or a row stored without a vector) sorts last."""
+    return row["similarity"] if row["similarity"] is not None else -1.0
 
 
 def keep(rows: list[Row], min_similarity: float, top_k: int) -> list[Row]:
@@ -88,18 +94,20 @@ def keep(rows: list[Row], min_similarity: float, top_k: int) -> list[Row]:
     return [r for r in rows if r["matched_by"] != "vector" or r["similarity"] >= min_similarity][:top_k]
 
 
-def run(store: Any, *, workspace_id: str, user_id: str, vector: list[float], query: str, flt: Node | None,
+def run(store: Any, *, workspace_id: str, user_id: str, vector: list[float] | None, query: str, flt: Node | None,
         top_k: int, hybrid: bool, stopwords: list[str], min_similarity: float) -> list[Row]:
-    """One hybrid search under one WHERE (visibility AND `flt`)."""
+    """One hybrid search under one WHERE (visibility AND `flt`). `vector=None` (no embedder): the keyword leg only."""
     limit = leg_limit(top_k)
     # The vector leg finds a row only at or above min_similarity; a keyword hit is kept whatever its similarity (AD-013)
-    vector_rows = [r for r in store.vector_leg(workspace_id, user_id, flt, vector, limit)
-                   if r["similarity"] >= min_similarity]
+    vector_rows = [] if vector is None else [r for r in store.vector_leg(workspace_id, user_id, flt, vector, limit)
+                                             if r["similarity"] >= min_similarity]
     keyword_rows: list[Row] = []
-    keywords = query_keywords(query, stopwords) if hybrid else []
+    keywords = query_keywords(query, stopwords) if hybrid or vector is None else []
     if keywords:
         candidates, searchable = store.keyword_leg(workspace_id, user_id, flt, vector, keywords)
-        keyword_rows = keyword_rank(candidates, keywords, searchable=searchable, limit=limit)
+        # keyword-only (no embedder): no vector leg makes up for a common keyword, so every keyword is kept (F15)
+        keyword_rows = keyword_rank(candidates, keywords, searchable=searchable, limit=limit,
+                                    max_df=MAX_DF if vector is not None else 1.0)
     return keep(fuse(vector_rows, keyword_rows), min_similarity, top_k)
 
 
