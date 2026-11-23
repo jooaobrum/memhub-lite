@@ -6,27 +6,43 @@
 
 A folder is the team's (`scope="workspace"`) or the caller's own (`scope="user"`). A memory with several subjects
 shows on each of their pages under one `#<id>`; its suffixes name the others. Nothing here is stored or written.
+
+F12: `diff` compares a page an agent wrote back with the current one by `#<id>` and returns one op per changed
+line; `Memory.write_page` turns the ops into rows. `PageChange.line` is what the agent is told.
 """
 from __future__ import annotations
 
 import hashlib
 import re
 import uuid
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from memhub_lite.errors import NotFound
+from memhub_lite.errors import NotFound, ValidationError
 from memhub_lite.schema import subject_id
 
-__all__ = ["Folder", "Page", "PageLine", "build_page", "parse_path"]
+__all__ = ["Folder", "Op", "Page", "PageChange", "PageLine", "build_page", "diff", "parse_path"]
 
 AUTO = "auto"  # `reviewed_by` of a row the review rule let in: not a person
 README = "README.md"
 GENERAL = "general.md"
 PAGE_FORMS = "pages are README.md, general.md or <entity type>/<id>.md, for an isolate entity type"
 _PATH = re.compile(r"([^/]+)/([^/]+)\.md")
+STALE = "page changed since you read it: read it again"
+_ID_LINE = re.compile(r"^#([0-9a-f]{8,32})(?=\s|$)\s*(?:\[(\w+)\]\s*)?(.*?)\s*$")
+_DATE = re.compile(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$")
+_SUFFIX = re.compile(r"(cause|also|affects)\s+([A-Za-z0-9][\w.-]*(?:\s*,\s*[A-Za-z0-9][\w.-]*)*)")  # ids, no words
+_PARTIAL = re.compile(r"^@@ lines (\d+)-(\d+) of (\d+)")
+PARTIAL = "the page was read in part: read it whole, then write it"
+STAMP = re.compile(r"\bstamp ([0-9a-f]{12})\b")
+_GUTTER = re.compile(r"^\s*\d+(?:\.\d+)?\t")  # deepagents' read_file line-number gutter
+_WINDOW = re.compile(r"^@@ .* @@$")  # deepagents' `@@ lines 1-12 of 12 @@`
+_PENDING = re.compile(r"^- \[(pending|flag)\]")
+_LINK = re.compile(r"^\S+: \S+ → \S+\.md$|^units: ")  # the model link and units lines under the header
+_TAGS = r"(?:\[(?:said|reviewed|inferred|added)\]\s*)?"
 
 Row = Mapping[str, Any]
 Subject = tuple[str, str]  # (entity type, normalised id)
@@ -64,6 +80,8 @@ class PageLine:
     text: str
     section: str
     row: dict[str, Any]
+    suffix: str = ""  # as rendered on this page (` · also P-102`)
+    home: str | None = None  # a `From model` line: the page it belongs to (`model/CR-32.md`)
 
 
 @dataclass
@@ -255,7 +273,7 @@ def build_page(project: Any, folder: Folder, where: Subject | str, rows: list[Ro
         n = len([s for s, target in links.items() if target == link])
         body += ["", f"## From {link[0]} {link[1]} (shared by {n} unit{'' if n == 1 else 's'})"]
         for r in sorted(copied, key=by_type):
-            memory.append(_line(page, r, f"From {link[0]} {link[1]}", ids, link, isolated))
+            memory.append(_line(page, r, f"From {link[0]} {link[1]}", ids, link, isolated, home=_path(link)))
             body.append(memory[-1])
     if waiting:
         body += ["", "## Pending review (yours, not usable yet)", *(_pending(r, ids) for r in waiting)]
@@ -266,12 +284,13 @@ def build_page(project: Any, folder: Folder, where: Subject | str, rows: list[Ro
 
 
 def _line(page: Page, row: Row, section: str, ids: dict[str, str], subject: Subject | None,
-          isolated: list[str]) -> str:
+          isolated: list[str], home: str | None = None) -> str:
     tg = tag(row)
     text = _text(row, tg)
     short = ids[str(row["memory_id"])]
-    page.lines.append(PageLine(short, str(row["memory_id"]), tg, text, section, dict(row)))
-    return f"#{short} [{tg}] {text}{suffix(row, subject, isolated)} ({_day(row['observed_at'])})"
+    sfx = suffix(row, subject, isolated)
+    page.lines.append(PageLine(short, str(row["memory_id"]), tg, text, section, dict(row), sfx, home))
+    return f"#{short} [{tg}] {text}{sfx} ({_day(row['observed_at'])})"
 
 
 def _readme(folder: Folder, on: dict[Subject | str, list[Row]], isolated: list[str], now: datetime) -> Page:
@@ -286,3 +305,126 @@ def _readme(folder: Folder, on: dict[Subject | str, list[Row]], isolated: list[s
     body = ["## Pages", *(listed or ["<!-- no pages yet -->"])]
     page.text = "\n".join([*_header(page.title, now, page.stamp), "", *body]) + "\n"
     return page
+
+
+# --- writing a page back (F12) -------------------------------------------------------------------------------------
+
+
+@dataclass
+class PageChange:
+    """What happened to one line of a written page; `line` is what the agent is told (plan door 2)."""
+
+    kind: Literal["saved", "pending", "widened", "removed", "archived", "flag", "refused", "no change"]
+    line: str
+    memory_id: str | None = None
+
+
+@dataclass
+class Op:
+    """One changed line: `new` (no id), `edit` (text changed, id kept), `subjects` (only a suffix changed),
+    `remove` (id and text gone), `refused`. `subjects` are the line's subjects as written, each with its cause flag."""
+
+    kind: Literal["new", "edit", "subjects", "remove", "refused"]
+    text: str = ""
+    line: PageLine | None = None
+    subjects: dict[Subject, bool] = field(default_factory=dict)
+    reason: str = ""
+
+
+def norm(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def unquote(text: str) -> str:
+    t = text.strip()
+    return t[1:-1].strip() if len(t) >= 2 and t[0] == t[-1] == '"' else t
+
+
+def split_line(body: str) -> tuple[str, list[tuple[str, list[str]]]]:
+    """A line's text and its suffixes (`· cause A, B`, `· also C`, `· affects D`), the date left out."""
+    parts = _DATE.sub("", body).split("·")
+    found: list[tuple[str, list[str]]] = []
+    while len(parts) > 1 and (m := _SUFFIX.fullmatch(parts[-1].strip())):
+        found.insert(0, (m.group(1), [i.strip() for i in m.group(2).split(",") if i.strip()]))
+        parts.pop()
+    return "·".join(parts).strip(), found
+
+
+def line_subjects(page: Subject | None, found: list[tuple[str, list[str]]], row: Row | None,
+                  isolated: list[str]) -> dict[Subject, bool]:
+    """The page subject (its cause role kept) and every suffix id; `cause` ids are causes. A suffix id takes the type of
+    the memory's own subject with that id, else the page subject's type, else the first isolate type."""
+    have = subjects(row, isolated) if row is not None else {}
+    typed = {s[1]: s[0] for s in have}
+    default = page[0] if page else (isolated[0] if isolated else None)
+    out: dict[Subject, bool] = {}
+    if page is not None:
+        out[page] = have.get(page, False)
+    for kind, ids in found:
+        for raw in ids:
+            sid = subject_id(raw)
+            kind_of = typed.get(sid, default)
+            if sid and kind_of is not None and (kind_of, sid) != page:
+                out[(kind_of, sid)] = kind == "cause"
+    return out
+
+
+def diff(page: Page, written: str, subject: Subject | None, isolated: list[str]) -> list[Op]:
+    """The written page against the current one: ops in written order, then removals in page order. The header, the
+    how-to-read text, the model link and units lines, the pending section and deepagents' read gutter are not memory.
+
+    An id names one line: an id the page does not show, or one written on two lines, refuses every line holding it
+    and nothing happens to those memories; while such a line is written, no line is read as removed. A line is
+    removed only when both its id and its text are gone. A `From model` line belongs to the model page: changing or
+    removing it here is refused. A text read in part (deepagents' `@@ lines 1-100 of 132 @@`) is refused."""
+    parsed: list[tuple[str | None, str]] = []
+    section = None
+    for raw in written.splitlines():
+        line = _GUTTER.sub("", raw).strip()
+        if (part := _PARTIAL.match(line)) and (part.group(1) != "1" or part.group(2) != part.group(3)):
+            raise ValidationError(PARTIAL)  # lines past the window would read as removed
+        if _WINDOW.match(line):
+            continue
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        if (not line or section == "How to read this" or line.startswith(("# ", "<!--")) or line == "#"
+                or _PENDING.match(line) or _LINK.match(line)):
+            continue
+        m = _ID_LINE.match(line)
+        parsed.append((m.group(1), m.group(3)) if m else (None, re.sub(r"^(?:[-*]\s+)?" + _TAGS, "", line)))
+    by_id = {ln.id: ln for ln in page.lines}
+    counts = Counter(i for i, _ in parsed if i is not None)
+    texts = {norm(unquote(split_line(body)[0])) for _, body in parsed}  # a refused id line keeps its memory
+    ops: list[Op] = []
+    kept: set[str] = set()
+    for line_id, body in parsed:
+        text, found = split_line(body)
+        if line_id is None:
+            ops.append(Op("new", text=unquote(text), subjects=line_subjects(subject, found, None, isolated)))
+            continue
+        ln = by_id.get(line_id)
+        if ln is None or counts[line_id] > 1:
+            ops.append(Op("refused", reason=f"line #{line_id} id changed"))
+            continue
+        kept.add(line_id)
+        if norm(_DATE.sub("", body)) == norm(ln.text + ln.suffix):
+            continue  # unchanged, whatever its text holds
+        if ln.home is not None:
+            ops.append(Op("refused", line=ln, reason=f"#{ln.id} belongs to {ln.home}: edit it there"))
+            continue
+        written_subjects = line_subjects(subject, found, ln.row, isolated)
+        if norm(unquote(text)) != norm(unquote(ln.text)):
+            ops.append(Op("edit", text=unquote(text), line=ln, subjects=written_subjects))
+        elif written_subjects != subjects(ln.row, isolated):
+            ops.append(Op("subjects", line=ln, subjects=written_subjects))
+    if any(op.kind == "refused" and op.line is None for op in ops):
+        return ops  # a line with a changed id may be any of the page's lines: nothing is read as removed
+    for ln in page.lines:
+        if ln.id in kept or counts[ln.id] > 1 or norm(unquote(ln.text)) in texts:
+            continue
+        if ln.home is not None:
+            ops.append(Op("refused", line=ln, reason=f"#{ln.id} belongs to {ln.home}: edit it there"))
+        else:
+            ops.append(Op("remove", line=ln))
+    return ops

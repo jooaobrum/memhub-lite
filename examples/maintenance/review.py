@@ -17,9 +17,9 @@ HERE = Path(__file__).parent
 FIXES = [
     {"symptom": "XXX",
      "steps": [{"cause": "DSQPODPO", "action": "IODSQOIDIQ"}, {"cause": "BBBBBB", "action": "9DSIQJDIJ"}],
-     "outcome": "solved"},
+     "failure_mode": "vibration/noise", "outcome": "solved"},
     {"symptom": "noise at start-up", "steps": [{"cause": "guess: bearing", "action": "check lubrication"}],
-     "outcome": "solved"},
+     "failure_mode": "vibration/noise", "outcome": "solved"},
 ]
 
 

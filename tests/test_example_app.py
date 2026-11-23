@@ -32,5 +32,6 @@ def test_example_app_runs(pool, llm, emb, cfg):
     mem = Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "memory": str(MAINTENANCE)})
     out = app.run(mem)
     assert [e.event for e in out["imported"].events] == ["PENDING"]
-    assert [e.event for e in out["learned"].events] == ["PENDING", "ADD"] and out["learned"].dropped == []
+    # machine_fact is saved at once (#13 memory.md: `review: false`); the profile is the user's own
+    assert [e.event for e in out["learned"].events] == ["ADD", "ADD"] and out["learned"].dropped == []
     assert [(h.content, h.tier) for h in out["hits"]] == [("night shift", "subject")]

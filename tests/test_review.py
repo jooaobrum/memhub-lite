@@ -313,7 +313,7 @@ def test_update_routes_by_rule(rv, dsn, prefix):
 
 
 def test_scenario_3(pool, llm, emb, cfg, dsn, prefix):
-    from conftest import MAINTENANCE
+    from conftest import MAINTENANCE_F2 as MAINTENANCE
     mem = Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "memory": str(MAINTENANCE)})
     tech, lead = mem.scope(**TECH), mem.scope(**LEAD)
     p101 = [machine("P-101")]

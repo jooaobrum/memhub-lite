@@ -1,0 +1,100 @@
+[
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "        for template, personal in ((self.user_folder, True), (self.team_folder, False)):",
+  "new": "        for template, personal in ((self.user_folder, False), (self.team_folder, True)):",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_s2_personal_line\"",
+  "label": "the user folder serves the team's memory (C6)"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "        if name == \"path\" and value is not None and getattr(self, \"_lines\", None):",
+  "new": "        if False:",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_backend_folders_and_ids or test_s2_personal_line\"",
+  "label": "result lines dropped from WriteResult.path (C2, C6)"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "        self.messages_from = messages_from or graph_messages",
+  "new": "        self.messages_from = messages_from or (lambda: [])",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_s2_personal_line\"",
+  "label": "the quote check never sees the conversation (C6)"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "            if \"/\" in value or \"..\" in value or not value.strip():",
+  "new": "            if not value.strip():",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_backend_folders_and_ids\"",
+  "label": "an id with .. may name a folder (C2)"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "                    run_id=thread, agent_id=AGENT_ID,",
+  "new": "                    run_id=AGENT_ID, agent_id=AGENT_ID,",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_s2_personal_line\"",
+  "label": "run_id is not the thread id (C6)"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "        return DeleteResult(error=READ_ONLY)",
+  "new": "        return DeleteResult()",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_s8_guards\"",
+  "label": "delete is not refused (C12)"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "            if folder is None:\n                return cls(error=NOT_FOUND)",
+  "new": "            if folder is None:\n                folder, personal = \"team\", False",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_s1_reading or test_backend_folders_and_ids\"",
+  "label": "a write outside the caller's folders goes to the team folder (C1, C2)"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "        window = lines[offset:]",
+  "new": "        window = lines[offset:offset + limit]",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_long_page_read_whole_and_written_back\"",
+  "label": "finding 1 / C25: pages cut at read_file's limit"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "    roles = {\"human\": \"user\", \"ai\": \"assistant\"}",
+  "new": "    roles = {\"human\": \"user\", \"ai\": \"user\"}",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_assistant_only_quote_from_the_graph_is_a_flag\"",
+  "label": "finding 10 / C26: the agent's own words count as the user's"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "        if isinstance(content, list):  # content blocks: keep the text ones",
+  "new": "        if False:",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_content_blocks_from_the_graph\"",
+  "label": "finding 10 / C27: content blocks are not read"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "            if not (root == \"/\" or p == root or p.startswith(root.rstrip(\"/\") + \"/\")):",
+  "new": "            if False:",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_grep_path_and_read_offset\"",
+  "label": "finding 10 / C28: grep ignores its path"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "                    if max_count is not None and len(matches) >= max_count:",
+  "new": "                    if False:",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_grep_path_and_read_offset\"",
+  "label": "finding 10 / C28: grep ignores max_count"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "            if \"/\" in value or \"..\" in value or not value.strip():",
+  "new": "            if \"..\" in value or not value.strip():",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_backend_folders_and_ids\"",
+  "label": "finding 10 / C2: an id with / may name a folder"
+ },
+ {
+  "file": "examples/maintenance/deepagents_backend.py",
+  "old": "            return EditResult(error=done) if isinstance(done, str) else (done[0], done[1])",
+  "new": "            return EditResult(error=done) if isinstance(done, str) else (done[0], 1)",
+  "proof": "uv run pytest tests/e2e/test_deepagents_backend.py -k \"test_edit_reports_occurrences\"",
+  "label": "finding 11 / C29: edit always reports 1 occurrence"
+ }
+]

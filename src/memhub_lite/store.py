@@ -10,6 +10,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import psycopg
@@ -78,18 +79,32 @@ class Store:
         self.memory = sql.Identifier(f"{prefix}_memory")
         self.meta = sql.Identifier(f"{prefix}_meta")
         self.runs = sql.Identifier(f"{prefix}_runs")
+        self._held: ContextVar[psycopg.Cursor | None] = ContextVar(f"memhub_lite_tx_{prefix}", default=None)
 
     # --- connection -------------------------------------------------------------------------------------------
 
     @contextmanager
     def tx(self) -> Iterator[psycopg.Cursor]:
-        """One transaction on a borrowed connection; never closes it."""
+        """One transaction on a borrowed connection; never closes it. A `tx()` opened inside another (same context)
+        reuses its cursor, so `with store.tx(): store.write(a); store.write(b)` is one transaction (F12)."""
+        held = self._held.get()
+        if held is not None:
+            yield held
+            return
         if isinstance(self.db, psycopg.Connection):
             with self.db.transaction(), self.db.cursor(row_factory=dict_row) as cur:
-                yield cur
+                token = self._held.set(cur)
+                try:
+                    yield cur
+                finally:
+                    self._held.reset(token)
         else:
             with self.db.connection() as conn, conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
-                yield cur
+                token = self._held.set(cur)
+                try:
+                    yield cur
+                finally:
+                    self._held.reset(token)
 
     def _fill(self, cur: psycopg.Cursor, ddl: str) -> bytes:
         """DDL with the quoted table names and the embedding size written in (no `{}` formatting: DDL holds `'{}'`)."""

@@ -26,11 +26,11 @@ from memhub_lite import extract, pages, reconcile, schema, search
 from memhub_lite.config import Project, Settings, load
 from memhub_lite.errors import ConfigError, Forbidden, MemhubError, NotFound, SchemaError, ValidationError
 from memhub_lite.filters import Declared, parse
-from memhub_lite.pages import Page
+from memhub_lite.pages import Page, PageChange
 from memhub_lite.store import Store
 
 __all__ = ["ConfigError", "Dropped", "Event", "Forbidden", "Hit", "MemhubError", "Memory", "NotFound", "Page",
-           "Record", "SchemaError", "ScopedMemory", "ValidationError", "WriteResult"]
+           "PageChange", "Record", "SchemaError", "ScopedMemory", "ValidationError", "WriteResult"]
 
 TEXT_TYPE = "fact"  # a plain-text add (AD-004)
 NOT_FOUND = "no such memory"
@@ -38,6 +38,8 @@ STATUSES = ("active", "candidate", "archived", "rejected", "flag")
 Status = Literal["active", "candidate", "archived", "rejected", "flag"]
 AUTO = "auto"  # `reviewed_by` of a version the review rule let in without a person (L11)
 ARCHIVE = "archive"  # `payload["_action"]` of an archive proposal (F6 door 5)
+PAGE_AGENT = "deepagents"  # `agent_id` of a page write when the caller names none (F12)
+FLAGGED = ("ungrounded", "assistant_only")  # check_line reasons that keep the line as a flag (F12 AC 2)
 
 
 def needs_review(type_review: bool | None, scope: str, project_review: str) -> bool:
@@ -427,16 +429,25 @@ class Memory:
             return self._correct(ctx, spec, memory_id, checked, bound, extra, route)
         vector = self._embed(checked["content"])
         if not user_requested:
-            new = reconcile.New(spec.name, checked["content"], checked["payload"], bound, ctx.run_id)
-            owner = ctx.user_id if scope == "user" else None
-            for r in self.store.rejected(ctx.workspace_id, spec.name, scope, owner, vector):
-                if reconcile.comparable(new, r, self._isolated()) and (
-                        reconcile.same_text(r["content"], new.content)
-                        or r["similarity"] >= self.settings.reconcile.duplicate):
-                    return WriteResult(events=[], dropped=[Dropped(
-                        content=json.dumps(checked["payload"], default=str),
-                        reason=f"rejected: a reviewer rejected this before (#{r['memory_id']})")])
+            r = self._rejected(ctx, spec.name, scope, checked, bound, vector)
+            if r is not None:
+                return WriteResult(events=[], dropped=[Dropped(
+                    content=json.dumps(checked["payload"], default=str),
+                    reason=f"rejected: a reviewer rejected this before (#{r['memory_id']})")])
         return WriteResult(events=[self._write(ctx, spec, scope, checked, bound, extra, vector=vector, route=route)])
+
+    def _rejected(self, ctx: CallContext, type: str, scope: str, checked: dict[str, Any],
+                  entities: list[dict[str, Any]], vector: list[float]) -> dict[str, Any] | None:
+        """AD-030: a rejected version of the same comparable subjects with the same text or a similarity at or above
+        `reconcile.duplicate`, or None."""
+        new = reconcile.New(type, checked["content"], checked["payload"], entities, ctx.run_id)
+        owner = ctx.user_id if scope == "user" else None
+        for r in self.store.rejected(ctx.workspace_id, type, scope, owner, vector):
+            if reconcile.comparable(new, r, self._isolated()) and (
+                    reconcile.same_text(r["content"], new.content)
+                    or r["similarity"] >= self.settings.reconcile.duplicate):
+                return r
+        return None
 
     def _correct(self, ctx: CallContext, spec: schema.TypeSpec, memory_id: Any, checked: dict[str, Any],
                  entities: list[dict[str, Any]], evidence: list[dict[str, Any]], route: str) -> WriteResult:
@@ -693,6 +704,310 @@ class Memory:
         return pages.build_page(self.project, folder, where, rows, datetime.now(UTC))
 
 
+    def write_page(self, path: Any, text: Any, *, personal: Any = False, edit: Any = False, messages: Any = None,
+                   workspace_id: Any = None, user_id: Any = None, run_id: Any = None, agent_id: Any = None,
+                   roles: Any = ()) -> list[PageChange]:
+        """A page an agent wrote back, turned into changes by `#<id>` (F12): one `PageChange` per changed line, all
+        written in one transaction. A new or edited line needs the user's own words in `messages` (one `check_line`
+        call each), else it is kept as a flag. Saved or pending follows the review rule (F6). A whole-page write
+        (`edit=False`) whose stamp is not the current page's raises `ValidationError`, nothing written."""
+        return self._write_page(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), path, text, personal,
+                                edit, messages)
+
+    def _write_page(self, ctx: CallContext, path: Any, text: Any, personal: Any, edit: Any,
+                    messages: Any) -> list[PageChange]:
+        for name, value, kind in (("path", path, str), ("text", text, str), ("personal", personal, bool),
+                                  ("edit", edit, bool)):
+            if not isinstance(value, kind):
+                raise ValidationError(f"{name} must be a {'text' if kind is str else 'True or False'}, not {value!r}")
+        if messages is not None and not isinstance(messages, list):
+            raise ValidationError(f"messages must be a list of {{\"role\", \"content\"}}, not {messages!r}")
+        isolated = self._isolated()
+        forms = f"pages are {', '.join(f'{t}/<id>.md' for t in isolated)}{' or ' if isolated else ''}general.md"
+        try:
+            where = pages.parse_path(path, isolated)
+        except NotFound:
+            raise ValidationError(forms) from None
+        if where == pages.README:
+            raise ValidationError(forms)
+        subject = None if where == pages.GENERAL else where
+        folder = pages.Folder("user" if personal else "workspace", ctx.workspace_id, ctx.user_id)
+        rows = self.store.folder_rows(folder.workspace_id, folder.scope, ctx.user_id)
+        try:
+            page = pages.build_page(self.project, folder, where, rows, datetime.now(UTC))
+        except NotFound:  # a subject with no memory yet: its first line makes the page (F12 AC 16)
+            page = Page(path=path, title="", text="", stamp="")
+        if not edit and page.lines:
+            m = pages.STAMP.search(text)
+            if m is None or m.group(1) != page.stamp:
+                raise ValidationError(pages.STALE)
+        w = _PageWriter(self, ctx, folder, subject, rows, page, list(messages or []))
+        planned = [w.plan(op) for op in pages.diff(page, text, subject, isolated)]
+        changes = [p for p in planned if p is not None]
+        try:
+            with self.store.tx():
+                for _, writes in changes:
+                    for row, archive in writes:
+                        if row is None:
+                            for row_id in archive:
+                                self.store.archive(row_id)
+                        else:
+                            self.store.write(row, archive=archive)
+        except psycopg.errors.UniqueViolation:  # another writer took a version first: nothing of this call stays
+            raise ValidationError(pages.STALE) from None
+        return [c for c, _ in changes] or [PageChange("no change", "no change")]
+
+
+Write = tuple[dict[str, Any] | None, list[Any]]  # (a version row to insert or None, row ids to archive)
+
+
+class _PageWriter:
+    """F12: what each op of one written page becomes, planned before anything is written (model, embed and reads);
+    `Memory._write_page` writes the plans in one transaction."""
+
+    def __init__(self, mem: Memory, ctx: CallContext, folder: pages.Folder, subject: pages.Subject | None,
+                 rows: list[dict[str, Any]], page: Page, messages: list[Any]):
+        self.mem, self.ctx, self.folder, self.subject, self.page = mem, ctx, folder, subject, page
+        self.messages = messages
+        self.isolated = mem._isolated()
+        self.active = [r for r in rows if r["status"] == "active"]
+        here = [r for r in rows if r["status"] in ("candidate", "flag")
+                and (subject in pages.subjects(r, self.isolated) if subject else not pages.subjects(r, self.isolated))]
+        self.known = ({pages.norm(pages.unquote(ln.text)) for ln in page.lines}  # what this page already says
+                      | {pages.norm(r["content"]) for r in [*(ln.row for ln in page.lines), *here]})
+        self.touched: set[str] = set()  # memories this call already gives a new version (one change each)
+        self.fresh: dict[tuple[str, str], dict[str, Any]] = {}  # new rows of this call by (type, content)
+
+    def plan(self, op: pages.Op) -> tuple[PageChange, list[Write]] | None:
+        if op.kind == "refused":
+            return self._refused(op.reason), []
+        if op.kind == "new":
+            return self._new(op)
+        assert op.line is not None
+        if self._twice(op.line.memory_id):
+            return self._refused(f"#{op.line.id} changes twice in one write: write one change, then the other"), []
+        current = self._current(op.line)
+        if current is None:
+            return self._refused(pages.STALE), []
+        if op.kind == "edit":
+            return self._edit(op, current)
+        if op.kind == "subjects":
+            return self._subjects(op, current)
+        return self._remove(op, current)
+
+    # --- helpers --------------------------------------------------------------------------------------------
+
+    def _twice(self, memory_id: Any) -> bool:
+        """True when this call already changes the memory; else it is marked as changed now."""
+        mid = str(memory_id)
+        if mid in self.touched:
+            return True
+        self.touched.add(mid)
+        return False
+
+    @staticmethod
+    def _refused(reason: str) -> PageChange:
+        return PageChange("refused", f"refused: {reason}")
+
+    def _waits(self, type_name: str) -> bool:
+        spec = self.mem.project.types.get(type_name)
+        return needs_review(spec.review if spec else True, self.folder.scope, self.mem.settings.review)
+
+    def _pending(self, text: str, mid: Any, needs: bool = False) -> PageChange:
+        return PageChange("pending", f"pending review: {text}{' (needs review)' if needs else ''}", str(mid))
+
+    def _base(self) -> dict[str, Any]:
+        return {"run_id": self.ctx.run_id, "agent_id": self.ctx.agent_id or PAGE_AGENT, "created_by": self.ctx.user_id}
+
+    def _current(self, line: pages.PageLine) -> dict[str, Any] | None:
+        """The line's memory, every version read now; None when its active version is no longer the one shown."""
+        rows = self.mem.store.versions(_memory_id(line.memory_id), self.ctx.workspace_id, self.ctx.user_id,
+                                       with_embedding=True)
+        active = next((r for r in reversed(rows) if r["status"] == "active"), None)
+        if active is None or active["version"] != line.row["version"]:
+            return None
+        return dict(active, last_version=max(r["version"] for r in rows))
+
+    def _entities(self, base: list[dict[str, Any]], written: dict[pages.Subject, bool]) -> list[dict[str, Any]]:
+        """`base`'s tag entities, then the written subjects (`role: cause` on causes)."""
+        tags = [e for e in base if e.get("type") not in self.isolated]
+        return tags + [{"type": t, "id": i, **({"role": "cause"} if cause else {})}
+                       for (t, i), cause in written.items()]
+
+    def _evidence(self, kept: extract.Kept) -> list[dict[str, Any]]:
+        return [{"kind": "message", "id": q.message_id, "quote": q.quote, "role": "user", "run_id": self.ctx.run_id}
+                for q in kept.quotes]
+
+    def _check(self, text: str, types: list[str] | None, entities: list[dict[str, Any]]
+               ) -> tuple[extract.Kept | None, PageChange | None]:
+        """One `check_line` call: the kept memory, or the change the line becomes (a flag or a refusal)."""
+        subjects = [e for e in entities if e["type"] in self.isolated]
+        try:
+            kept, reason = extract.check_line(self.mem.llm, self.mem.project, text, self.messages, types=types,
+                                              scope=self.folder.scope, subjects=subjects,
+                                              context=self.mem.settings.ingestion.remember_context)
+        except MemhubError:
+            return None, self._refused("memory check failed, try again")
+        if kept is not None:
+            return kept, None
+        if reason is not None and not reason.startswith(FLAGGED):
+            return None, self._refused(reason)
+        return None, None
+
+    def _flag(self, text: str, entities: list[dict[str, Any]]) -> tuple[PageChange, list[Write]]:
+        """A line nobody said: a `flag` row for a reviewer, never a memory (F12 AC 2)."""
+        type_name = next(n for n, t in self.mem.project.types.items()
+                         if not t.scopes or self.folder.scope in t.scopes)
+        row = dict(self._base(), memory_id=str(uuid.uuid4()), version=1, type=type_name, scope=self.folder.scope,
+                   workspace_id=self.ctx.workspace_id, user_id=self.ctx.user_id, status="flag", content=text,
+                   payload={"content": text}, embedding=self.mem._embed(text), entities=entities, areas=[],
+                   evidence=[{"kind": "run", "id": self.ctx.run_id}], reviewed_by=None)
+        return PageChange("flag", f"flag: {text} (no supporting quote)", row["memory_id"]), [(row, [])]
+
+    def _version(self, current: dict[str, Any], waits: bool, **changes: Any) -> Write:
+        """Version n+1 of `current` with `changes`: a candidate above the active n, or active with n archived."""
+        row = {k: v for k, v in current.items() if k not in ("row_id", "last_version", "id")}
+        row.update(self._base(), version=current["last_version"] + 1, status="candidate" if waits else "active",
+                   reviewed_by=None if waits else AUTO, **changes)
+        return row, [] if waits else [current["row_id"]]
+
+    # --- ops ------------------------------------------------------------------------------------------------
+
+    def _new(self, op: pages.Op) -> tuple[PageChange, list[Write]] | None:
+        if pages.norm(op.text) in self.known:
+            return None  # already on the page or waiting: writing it again changes nothing
+        self.known.add(pages.norm(op.text))
+        entities = self._entities([], op.subjects)
+        kept, change = self._check(op.text, None, entities)
+        if change is not None:
+            return change, []
+        if kept is None:
+            return self._flag(op.text, entities)
+        spec, content = kept.spec, kept.checked["content"]
+        vector = self.mem._embed(content)
+        if self.mem._rejected(self.ctx, spec.name, self.folder.scope, kept.checked, kept.entities, vector):
+            return self._refused("a reviewer rejected this before"), []
+        waits = self._waits(spec.name)
+        planned = self.fresh.get((spec.name, pages.norm(content)))
+        if planned is not None:  # an earlier line of this call makes the same memory: widen it, never a copy
+            return self._widen_fresh(planned, kept)
+        widen = self._widen(spec.name, content, kept.entities, self._evidence(kept))
+        if widen is not None:
+            return widen if isinstance(widen, tuple) else None
+        row = dict(self._base(), memory_id=str(uuid.uuid4()), version=1, type=spec.name, scope=self.folder.scope,
+                   workspace_id=self.ctx.workspace_id, user_id=self.ctx.user_id,
+                   status="candidate" if waits else "active", content=content, payload=kept.checked["payload"],
+                   embedding=vector, entities=kept.entities, areas=[], evidence=self._evidence(kept),
+                   observed_at=kept.observed_at, reviewed_by=None if waits else AUTO)
+        mid = row["memory_id"]
+        self.fresh[(spec.name, pages.norm(content))] = row
+        if waits:
+            return self._pending(content, mid, self.folder.scope == "user"), [(row, [])]
+        return PageChange("saved", f"saved #{uuid.UUID(mid).hex[:8]}: {content}", mid), [(row, [])]
+
+    def _widen_fresh(self, row: dict[str, Any], kept: extract.Kept) -> tuple[PageChange, list[Write]] | None:
+        """A second line of this call with a new row's type and content: its subjects join that row."""
+        have = {(e["type"], e["id"]) for e in row["entities"]}
+        added = [e for e in kept.entities if e["type"] in self.isolated and (e["type"], e["id"]) not in have]
+        if not added:
+            return None
+        row["entities"] = [*row["entities"], *added]
+        row["evidence"] = reconcile.merge_evidence(row["evidence"], self._evidence(kept))
+        names, short = ", ".join(e["id"] for e in added), uuid.UUID(row["memory_id"]).hex[:8]
+        if row["status"] == "candidate":
+            return self._pending(f"widen #{short} to {names}", row["memory_id"]), []
+        return PageChange("widened", f"widened #{short}: also {names}", row["memory_id"]), []
+
+    def _widen(self, type_name: str, content: str, entities: list[dict[str, Any]],
+               evidence: list[dict[str, Any]]) -> Any:
+        """Door 5: an active memory of the folder with this type and content that lacks a line subject gets those
+        subjects (version n+1), never a copy. `False`: it already holds them all (no change); None: no such memory."""
+        mine = pages.subjects({"entities": entities}, self.isolated)
+        if not mine:
+            return None
+        for r in self.active:
+            if r["type"] != type_name or not reconcile.same_text(r["content"], content):
+                continue
+            have = pages.subjects(r, self.isolated)
+            missing = [s for s in mine if s not in have]
+            if not missing:
+                return False
+            short = uuid.UUID(str(r["memory_id"])).hex[:8]
+            if self._twice(r["memory_id"]):
+                return self._refused(f"#{short} changes twice in one write: write one change, then the other"), []
+            current = self._current(pages.PageLine("", str(r["memory_id"]), "", "", "", dict(r)))
+            if current is None:
+                return self._refused(pages.STALE), []
+            waits = self._waits(type_name)
+            added = [e for e in entities if e["type"] in self.isolated
+                     and (e["type"], e["id"]) in {(t, i) for t, i in missing}]
+            names = ", ".join(i for _, i in missing)
+            write = self._version(current, waits, entities=[*current["entities"], *added],
+                                  evidence=reconcile.merge_evidence(current["evidence"], evidence))
+            if waits:
+                return self._pending(f"widen #{short} to {names}", r["memory_id"]), [write]
+            return PageChange("widened", f"widened #{short}: also {names}", str(r["memory_id"])), [write]
+        return None
+
+    def _short(self, op: pages.Op) -> str:
+        assert op.line is not None
+        return op.line.id
+
+    def _edit(self, op: pages.Op, current: dict[str, Any]) -> tuple[PageChange, list[Write]]:
+        """Text changed, id kept: one check, then version n+1 of the same memory (F12 AC 7)."""
+        entities = self._entities(current["entities"], op.subjects)
+        kept, change = self._check(op.text, [current["type"]], entities)
+        if change is not None:
+            return change, []
+        if kept is None:
+            return self._flag(op.text, entities)
+        spec = self.mem._type(current["type"])
+        fresh = {k: v for k, v in kept.checked["payload"].items() if not (spec.keyed and k == "key")}
+        try:
+            checked = schema.check(spec, {**current["payload"], **fresh})
+        except ValidationError as exc:
+            return self._refused(str(exc)), []
+        vector = self.mem._embed(checked["content"])
+        if self.mem._rejected(self.ctx, spec.name, self.folder.scope, checked, entities, vector):
+            return self._refused("a reviewer rejected this before"), []
+        waits = self._waits(spec.name)
+        write = self._version(current, waits, content=checked["content"], payload=checked["payload"],
+                              embedding=vector, entities=entities,
+                              evidence=reconcile.merge_evidence(current["evidence"], self._evidence(kept)))
+        mid = str(current["memory_id"])
+        if waits:
+            return self._pending(checked["content"], mid, self.folder.scope == "user"), [write]
+        return PageChange("saved", f"saved #{self._short(op)}: {checked['content']}", mid), [write]
+
+    def _subjects(self, op: pages.Op, current: dict[str, Any]) -> tuple[PageChange, list[Write]]:
+        """Only a suffix changed: version n+1 with the written subjects, no model call (F12 AC 8)."""
+        write = self._version(current, self._waits(current["type"]),
+                              entities=self._entities(current["entities"], op.subjects))
+        mid = str(current["memory_id"])
+        if write[0]["status"] == "candidate":
+            return self._pending(current["content"], mid, self.folder.scope == "user"), [write]
+        return PageChange("saved", f"saved #{self._short(op)}: {current['content']}", mid), [write]
+
+    def _remove(self, op: pages.Op, current: dict[str, Any]) -> tuple[PageChange, list[Write]]:
+        """The line is gone: this page's subject is taken off, or the memory archived when it was the last one."""
+        waits = self._waits(current["type"])
+        mid, short = str(current["memory_id"]), self._short(op)
+        have = pages.subjects(current, self.isolated)
+        if self.subject is not None and any(s != self.subject for s in have):
+            name = self.subject[1]
+            left = [e for e in current["entities"] if not (
+                e.get("type") == self.subject[0] and isinstance(e.get("id"), str)
+                and schema.subject_id(e["id"]) == name)]
+            write = self._version(current, waits, entities=left)
+            if waits:
+                return self._pending(f"remove {name} from #{short}", mid), [write]
+            return PageChange("removed", f"removed {name} from #{short}", mid), [write]
+        if waits:  # an archive proposal (F6): approve archives the memory
+            write = self._version(current, True, payload={**current["payload"], "_action": ARCHIVE})
+            return self._pending(f"archive #{short}", mid), [write]
+        return PageChange("archived", f"archived #{short}", mid), [(None, [current["row_id"]])]
+
+
 class ScopedMemory:
     """`Memory` with `workspace_id`, `user_id`, `run_id` (and `agent_id`, `roles`) bound."""
 
@@ -748,3 +1063,7 @@ class ScopedMemory:
 
     def render(self, path: Any, *, personal: Any = False) -> Page:
         return self.memory._render(self.ctx, path, personal)
+
+    def write_page(self, path: Any, text: Any, *, personal: Any = False, edit: Any = False,
+                   messages: Any = None) -> list[PageChange]:
+        return self.memory._write_page(self.ctx, path, text, personal, edit, messages)

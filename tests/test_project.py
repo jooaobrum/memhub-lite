@@ -44,13 +44,16 @@ def types(tmp_path, spec: str) -> Path:
 
 def test_maintenance_file_loads(build):
     p = build(MAINTENANCE).project
-    assert set(p.types) == {"fix", "machine_fact", "profile"}
+    # #13: page-section order, no areas
+    assert list(p.types) == ["safety", "machine_fact", "known_issue", "fault_code", "fix", "profile", "note"]
     assert p.entities == {"machine": {"isolate": True, "require_filter": False},
                           "model": {"isolate": True, "require_filter": False},
+                          "line": {"isolate": False, "require_filter": False},
                           "part": {"isolate": False, "require_filter": False}}
-    assert p.areas == {"pumps": "Centrifugal pumps, seals, bearings", "compressors": "Screw and piston compressors"}
-    assert p.strict is True
+    assert p.areas == {}
     assert p.prompt.startswith("Maintenance assistant.") and "---" not in p.prompt and "types:" not in p.prompt
+    for mode in ("leak", "vibration/noise", "overheating", "won't start/trips", "low output", "alarm", "other"):
+        assert mode in p.prompt
 
 
 def test_memory_path_resolution(tmp_path, monkeypatch, pool, llm, emb, cfg):
@@ -245,5 +248,5 @@ def test_maintenance_example_shipped():
     front = yaml.safe_load(MAINTENANCE.read_text().split("---")[1])
     mf = front["types"]["machine_fact"]
     assert mf["keyed"] is True and mf["content_template"] == "{key}: {value}"
-    assert list(mf["keys"]) == ["model", "seal", "bearing", "coupling", "motor", "location"]
+    assert list(mf["keys"]) == ["model", "seal", "bearing", "coupling", "motor", "lubricant", "location"]
     assert mf["scopes"] == ["workspace"]

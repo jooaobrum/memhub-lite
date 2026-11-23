@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import psycopg
 import pytest
-from conftest import MAINTENANCE
+from conftest import MAINTENANCE, MAINTENANCE_F2
 
 from memhub_lite import Memory, ValidationError
 from memhub_lite.extract import Extraction, messages, unseen
@@ -21,7 +21,7 @@ NONE = Extraction(candidates=[])
 
 @pytest.fixture
 def maint(pool, llm, emb, cfg):
-    return Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "memory": str(MAINTENANCE)})
+    return Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "memory": str(MAINTENANCE_F2)})
 
 
 def count_rows(dsn, prefix, table="memory"):
@@ -212,9 +212,10 @@ def test_backfill_twenty_sessions(pool, llm, emb, cfg, dsn, prefix):
         llm.queue.append(Extraction.model_validate({"candidates": [
             fact(msgs[-2].id, f"sits on line {s}", value=f"line {s}")]}))
     out = bf.run(mem, client, "maintenance-agent")
-    assert llm.queue == [] and all([e.event for e in r.events] == ["PENDING"] for r in out.values())
+    # machine_fact is saved at once in the example's memory.md (#13: `review: false`)
+    assert llm.queue == [] and all([e.event for e in r.events] == ["ADD"] for r in out.values())
     lead = mem.scope(workspace_id="plant-a", user_id="lead-03", run_id="check", roles=["approver"])
-    by_machine = {r.entities[0]["id"]: r for r in lead.get_all(status="candidate")}
+    by_machine = {r.entities[0]["id"]: r for r in lead.get_all(status="active")}
     assert len(by_machine) == 20
     for session, traces in grouped.items():
         rec = by_machine[traces[0].info.tags["machine_id"]]

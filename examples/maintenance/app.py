@@ -16,6 +16,7 @@ HERE = Path(__file__).parent
 WORK_ORDER_FIX = {
     "symptom": "XXX",
     "steps": [{"cause": "DSQPODPO", "action": "IODSQOIDIQ"}, {"cause": "BBBBBB", "action": "9DSIQJDIJ"}],
+    "failure_mode": "vibration/noise",
     "outcome": "solved",
 }
 

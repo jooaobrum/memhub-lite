@@ -1,0 +1,58 @@
+[
+ {
+  "file": "examples/maintenance/memory.py",
+  "old": "            kwargs[\"password\"] = credential.get_token(PG_SCOPE).token",
+  "new": "            kwargs.pop(\"password\", None)",
+  "proof": "uv run pytest tests/test_example_memory.py -k \"test_entra_connection_uses_a_fresh_token\"",
+  "label": "no Entra token as the password (C1)"
+ },
+ {
+  "file": "examples/maintenance/memory.py",
+  "old": "    return Memory(db=pool, llm=llm, embedder=embedder, config={\"memory\": str(HERE / \"memory.md\"), **config})",
+  "new": "    return Memory(db=pool, llm=llm, embedder=embedder, config={**config})",
+  "proof": "uv run pytest tests/test_example_memory.py -k \"test_build_memory_on_entra_connection\"",
+  "label": "build_memory ignores the example memory.md (C2)"
+ },
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "    return mine == theirs or (bool(mine & theirs) and row[\"run_id\"] == new.run_id)",
+  "new": "    return mine == theirs or bool(mine & theirs)",
+  "proof": "uv run pytest tests/e2e/test_simulation.py -k \"test_scenario_1\"",
+  "label": "overlapping machines compared across runs (C3 step 7)"
+ },
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "    if rows and rows[0][\"similarity\"] >= duplicate:",
+  "new": "    if rows and rows[0][\"similarity\"] >= 0.99:",
+  "proof": "uv run pytest tests/e2e/test_simulation.py -k \"test_scenario_2\"",
+  "label": "a 0.94 duplicate is not merged (C4 C7)"
+ },
+ {
+  "file": "src/memhub_lite/store.py",
+  "old": "            cur.execute(self._sql(\"DELETE FROM {memory} WHERE scope = 'user' AND workspace_id = %s AND user_id = %s \"",
+  "new": "            cur.execute(self._sql(\"DELETE FROM {memory} WHERE workspace_id = %s AND user_id = %s \"",
+  "proof": "uv run pytest tests/e2e/test_simulation.py -k \"test_scenario_3\"",
+  "label": "delete_all erases the user's workspace rows too (C5 #9)"
+ },
+ {
+  "file": "src/memhub_lite/reconcile.py",
+  "old": "        if by_person(slot):\n            return Decision(\"conflict\", slot, new.entities)",
+  "new": "        if False:\n            return Decision(\"conflict\", slot, new.entities)",
+  "proof": "uv run pytest tests/e2e/test_simulation.py -k \"test_scenario_3\"",
+  "label": "a person's slot is overwritten (C5 #8)"
+ },
+ {
+  "file": "examples/maintenance/memory.py",
+  "old": "    routes = {\"/memories/\": module.MemhubBackend(memory, workspace_from=lambda ctx: ctx[\"plant\"],",
+  "new": "    routes = {\"/memories/\": module.MemhubBackend(memory, workspace_from=lambda ctx: \"plant-7\",",
+  "proof": "uv run pytest tests/test_example_memory.py -k \"test_build_agent_reads_memory\"",
+  "label": "finding 13 / C2: build_agent ignores the context's plant"
+ },
+ {
+  "file": "examples/maintenance/memory.py",
+  "old": "                                                 user_from=lambda ctx: ctx[\"user\"], **backend)}",
+  "new": "                                                 user_from=lambda ctx: \"anna\", **backend)}",
+  "proof": "uv run pytest tests/test_example_memory.py -k \"test_build_agent_reads_memory\"",
+  "label": "finding 13 / C2: build_agent ignores the context's user"
+ }
+]

@@ -6,7 +6,7 @@ import textwrap
 
 import psycopg
 import pytest
-from conftest import MAINTENANCE
+from conftest import MAINTENANCE_F2 as MAINTENANCE
 
 from memhub_lite import Memory, ValidationError
 

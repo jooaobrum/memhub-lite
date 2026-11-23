@@ -6,7 +6,7 @@ import uuid
 
 import psycopg
 import pytest
-from conftest import MAINTENANCE
+from conftest import MAINTENANCE_F2 as MAINTENANCE
 from seed import A42, machine, seed
 
 import memhub_lite
