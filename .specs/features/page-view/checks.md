@@ -106,6 +106,7 @@ Proof: `uv run pytest tests/test_pages.py -k "render_reads_only"`
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none yet
-- **Boundary:** -
+- **Dispatched:** Verifier (independent sub-agent) at `6ef9e53`
+- **Boundary:** C1-C18 closed at `6ef9e53` (`6ef9e53` for the code)
 - **Abandoned:** none
+- **Deviations:** C16's expected page adds the `model: CR-32` fact line, which the issue's sample omits from its Machine fact section (the link comes from that fact, so it is a memory line); plan door 1 names `PageLine.row` (a dict) instead of `record`
