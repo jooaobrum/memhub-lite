@@ -20,7 +20,7 @@ from psycopg.rows import dict_row
 from memhub_lite.errors import SchemaError
 from memhub_lite.filters import AnyOf, EntityIs, Node
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 HNSW_MAX_DIMS = 2000  # pgvector's HNSW limit for `vector`
 STATUSES = ("active", "candidate", "archived", "rejected", "flag")
 STATUS_SQL = "(" + ", ".join(f"'{s}'" for s in STATUSES) + ")"
@@ -68,6 +68,9 @@ UPGRADES: dict[int, list[str]] = {
          "last_message_id text NOT NULL, message_count int NOT NULL, run_id text NOT NULL, "
          "started_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), "
          "counts jsonb NOT NULL DEFAULT '{}', PRIMARY KEY (workspace_id, thread_id))")],
+    # F14: one dream state per workspace (watermark, lease, last counts)
+    4: [("CREATE TABLE IF NOT EXISTS <dream> (workspace_id text PRIMARY KEY, last_dream_at timestamptz, "
+         "last_row_seen timestamptz, running_until timestamptz, counts jsonb NOT NULL DEFAULT '{}')")],
 }
 
 
@@ -79,6 +82,7 @@ class Store:
         self.memory = sql.Identifier(f"{prefix}_memory")
         self.meta = sql.Identifier(f"{prefix}_meta")
         self.runs = sql.Identifier(f"{prefix}_runs")
+        self.dream = sql.Identifier(f"{prefix}_dream")
         self._held: ContextVar[psycopg.Cursor | None] = ContextVar(f"memhub_lite_tx_{prefix}", default=None)
 
     # --- connection -------------------------------------------------------------------------------------------
@@ -109,10 +113,11 @@ class Store:
     def _fill(self, cur: psycopg.Cursor, ddl: str) -> bytes:
         """DDL with the quoted table names and the embedding size written in (no `{}` formatting: DDL holds `'{}'`)."""
         return (ddl.replace("<memory>", self.memory.as_string(cur)).replace("<meta>", self.meta.as_string(cur))
-                .replace("<runs>", self.runs.as_string(cur)).replace("<dims>", str(self.dims))).encode()
+                .replace("<runs>", self.runs.as_string(cur)).replace("<dream>", self.dream.as_string(cur))
+                .replace("<dims>", str(self.dims))).encode()
 
     def _sql(self, text: str) -> sql.Composed:
-        return sql.SQL(text).format(memory=self.memory, meta=self.meta, runs=self.runs)
+        return sql.SQL(text).format(memory=self.memory, meta=self.meta, runs=self.runs, dream=self.dream)
 
     # --- schema -----------------------------------------------------------------------------------------------
 

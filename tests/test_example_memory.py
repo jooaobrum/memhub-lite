@@ -129,6 +129,6 @@ def test_size_budget():
     modules = [p for p in (ROOT / "src" / "memhub_lite").glob("*.py") if p.name != "__init__.py"]
     lines = sum(len(p.read_text().splitlines()) for p in (ROOT / "src" / "memhub_lite").glob("*.py"))
     deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
-    assert len(modules) <= 10, sorted(p.name for p in modules)
-    assert lines <= 3500, lines
+    assert len(modules) <= 11, sorted(p.name for p in modules)
+    assert lines <= 4000, lines
     assert sorted(re.split(r"[<>=\[]", d)[0] for d in deps) == ["psycopg", "pydantic", "pyyaml"]

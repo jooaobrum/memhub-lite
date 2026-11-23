@@ -1,4 +1,5 @@
 """memhub-lite: reviewed, typed, versioned memory on the app's own Postgres and LangChain models."""
+from memhub_lite.dream import DreamDue, DreamReport
 from memhub_lite.memory import (
     ConfigError,
     Dropped,
@@ -17,5 +18,6 @@ from memhub_lite.memory import (
     WriteResult,
 )
 
-__all__ = ["ConfigError", "Dropped", "Event", "Forbidden", "Hit", "MemhubError", "Memory", "NotFound", "Page",
+__all__ = ["ConfigError", "DreamDue", "DreamReport", "Dropped", "Event", "Forbidden", "Hit", "MemhubError", "Memory",
+           "NotFound", "Page",
            "PageChange", "Record", "SchemaError", "ScopedMemory", "ValidationError", "WriteResult"]

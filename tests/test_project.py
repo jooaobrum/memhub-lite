@@ -170,7 +170,7 @@ def test_fields_without_template(tmp_path, build):
     assert mem.check_fields("part", {"content": "the 6205", "part": "6205"})["content"] == "the 6205"
 
 
-@pytest.mark.parametrize("option", ['class: "pkg:Cls"', "ttl: 30d", "strict_keys: false"])
+@pytest.mark.parametrize("option", ['class: "pkg:Cls"', "strict_keys: false"])
 def test_unknown_type_option(option, tmp_path, build):
     refused(build, types(tmp_path, f'fix: {{content_template: "{{a}}", {option}}}'), option.split(":")[0], "fix")
 

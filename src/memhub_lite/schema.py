@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import timedelta
 from string import Formatter
 from typing import Any
 
@@ -24,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from memhub_lite.errors import ConfigError, ValidationError
 
-OPTIONS = ("fields", "content_template", "review", "scopes", "keyed", "keys", "area", "require")
+OPTIONS = ("fields", "content_template", "review", "scopes", "keyed", "keys", "area", "require", "ttl")
 SCOPES = ("user", "workspace")
 _ITEM_SCALARS: dict[str, Any] = {"str": str, "int": int, "float": float, "bool": bool}
 _SCALARS: dict[str, Any] = {**_ITEM_SCALARS, "list[str]": list[str], "list[int]": list[int]}
@@ -56,9 +57,19 @@ class TypeSpec:
     keys: dict[str, str] = field(default_factory=dict)
     area: str | None = None
     require: dict[str, Any] = field(default_factory=dict)
+    ttl: timedelta | None = None  # F14: past it, a dream archives or flags the memory
 
 
 # --- building a type from memory.md ------------------------------------------------------------------------------
+
+
+_UNITS = {"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
+
+
+def duration(text: Any, units: str = "mhdw") -> timedelta | None:
+    """`7d` -> 7 days (`<n>` >= 1, a unit of `units`); None for anything else."""
+    m = re.fullmatch(r"([1-9][0-9]*)([a-z])", text.strip()) if isinstance(text, str) else None
+    return timedelta(**{_UNITS[m.group(2)]: int(m.group(1))}) if m and m.group(2) in units else None
 
 
 def _field_type(type_name: str, name: str, raw: Any) -> FieldSpec:
@@ -178,6 +189,8 @@ def build_type(name: str, raw: Any) -> TypeSpec:
     require = raw.get("require") or {}
     _option(name, "require", isinstance(require, dict) and all(
         isinstance(v, (str, int, float, bool)) for v in require.values()), "a mapping of field: value")
+    ttl = raw.get("ttl")
+    _option(name, "ttl", ttl is None or duration(ttl, "hdw") is not None, "<n>h, <n>d or <n>w (e.g. 7d)")
     if keyed and not keys:
         raise ConfigError(f"type {name!r}: a keyed type must list its `keys`")
     if keys and not keyed:
@@ -226,7 +239,7 @@ def build_type(name: str, raw: Any) -> TypeSpec:
     return TypeSpec(name=name, fields=fields, template=bare, model=_model(name, fields), review=review,
                     scopes=tuple(scopes) if scopes else None, keyed=keyed,
                     keys={k: "" if v is None else str(v) for k, v in (keys or {}).items()}, area=area,
-                    require=dict(require))
+                    require=dict(require), ttl=None if ttl is None else duration(ttl, "hdw"))
 
 
 def _model(type_name: str, fields: dict[str, FieldSpec]) -> type[BaseModel]:

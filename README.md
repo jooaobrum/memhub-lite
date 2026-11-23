@@ -139,3 +139,17 @@ The agent sees `/memories/user/<id>/` and `/memories/team/<plant>/` and uses its
 Tests need Postgres with pgvector: set `MEMHUB_TEST_DSN`, or have Docker running. `tests/e2e/` holds the PRD's three
 Simulation scenarios and the deepagents scenarios S1-S20 (simulated models). A real-model smoke run on Azure is
 opt-in: `MEMHUB_AZURE_SMOKE=1` with the Azure env (see `tests/smoke/test_azure_smoke.py`).
+
+Dream (curator): `mem.dream(workspace_id)` tidies a workspace when it is due, from cron, the app or by hand.
+
+```python
+mem.dream_due("plant-a")                          # DreamDue(due=False, reason="quiet: last write 3m ago")
+mem.dream("plant-a", tools=agent_tools)           # triage reports, expire `ttl:`, merge, flag contradictions,
+                                                  # promote what 3 people noted, suggest; all waits in queue()
+m.report("seal is SK-22 now", memory_id=mid, suggestion="seal: Flowserve SK-22")   # an agent flags, the dream fixes
+```
+
+A type's `ttl: 7d` lets an old one-off note go: an unreviewed personal note with no machine is archived, anything else
+gets a "still true?" flag. Settings under `dream:` (`every`, `min_new`, `quiet`, `max_pending`, `promote_k`,
+`suggest_min`, `tool_calls`, `tool_budget`, `lease`). See `examples/maintenance/dream.py`.
+

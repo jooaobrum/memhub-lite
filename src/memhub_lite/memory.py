@@ -334,6 +334,10 @@ class Memory:
                     result.dropped.append(Dropped(content=json.dumps({"type": c.type, "fields": c.fields},
                                                                      default=str), reason=kept))
                     continue
+                ttl = kept.spec.ttl
+                if ttl and kept.observed_at and datetime.now(UTC) - kept.observed_at > ttl:  # F14: a backfill
+                    result.dropped.append(Dropped(content=kept.checked["content"], reason=f"expired: older than {ttl}"))
+                    continue
                 role = {m.id: m.role for m in part}  # a page tells the user's words from the assistant's (AD-034)
                 quotes = [{"kind": "message", "id": q.message_id, "quote": q.quote, "role": role[q.message_id]}
                           for q in kept.quotes]
@@ -473,6 +477,49 @@ class Memory:
                                          status=status, type=spec.name, scope=last["scope"],
                                          content=checked["content"])])
 
+    # --- dream (F14) -----------------------------------------------------------------------------------------
+
+    def report(self, text: Any, *, subjects: Any = None, memory_id: Any = None, suggestion: Any = None,
+               scope: str | None = None, workspace_id: Any = None, user_id: Any = None, run_id: Any = None,
+               agent_id: Any = None, roles: Any = ()) -> Record:
+        """An agent says a memory is wrong (`memory_id`) or something is missing: one `flag` row for the dream to
+        triage. No model call; the memory it names is not changed."""
+        return self._report(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), text, subjects, memory_id,
+                            suggestion, scope)
+
+    def _report(self, ctx: CallContext, text: Any, subjects: Any, memory_id: Any, suggestion: Any,
+                scope: str | None) -> Record:
+        for name, value in (("text", text), ("suggestion", suggestion)):
+            if not (isinstance(value, str) and value.strip()) and (name == "text" or value is not None):
+                raise ValidationError(f"report {name} must be a non-blank text, not {value!r}")
+        entities, evidence = self._entities(subjects), [{"kind": "run", "id": ctx.run_id}]
+        payload = {"content": text, "_report": "missing"} | ({"_suggestion": suggestion} if suggestion else {})
+        if memory_id is not None:
+            if (t := self.store.active(_memory_id(memory_id), ctx.workspace_id, ctx.user_id)) is None:
+                raise NotFound(NOT_FOUND)
+            type_name, scope, entities = t["type"], t["scope"], reconcile.union(t["entities"], entities)
+            evidence, payload["_report"] = [{"kind": "memory", "id": str(t["memory_id"])}, *evidence], "wrong"
+        elif (scope := scope or "workspace") not in ("user", "workspace"):
+            raise ValidationError(f"scope must be 'user' or 'workspace', not {scope!r}")
+        else:
+            type_name = next(n for n, t in self.project.types.items() if not t.scopes or scope in t.scopes)
+        row = {"memory_id": str(uuid.uuid4()), "version": 1, "type": type_name, "scope": scope, "status": "flag",
+               "workspace_id": ctx.workspace_id, "user_id": ctx.user_id, "content": text, "payload": payload,
+               "embedding": self._embed(text), "entities": entities, "areas": [], "evidence": evidence,
+               "run_id": ctx.run_id, "agent_id": ctx.agent_id, "created_by": ctx.user_id, "reviewed_by": None}
+        self.store.write(row)
+        return self._get_version(ctx, row)
+
+    def dream(self, workspace_id: Any, *, force: Any = False, tools: Any = None) -> Any:
+        """A DreamReport: the workspace tidied when due (`force=True`: now). See `memhub_lite.dream`."""
+        from memhub_lite import dream
+        return dream.run(self, workspace_id, force, tools)
+
+    def dream_due(self, workspace_id: Any) -> Any:
+        """A DreamDue: whether `dream` would run now, and why not. One read, no write."""
+        from memhub_lite import dream
+        return dream.due(self, dream.workspace(workspace_id))
+
     # --- review (F6) -----------------------------------------------------------------------------------------
 
     def _requires_review(self, row: Mapping[str, Any]) -> bool:
@@ -522,7 +569,7 @@ class Memory:
         pending, rows = self._pending(ctx, id)
         if pending["status"] == "flag":
             raise ValidationError("a flag is not a memory: reject it to dismiss it")
-        active = [r["row_id"] for r in rows if r["status"] == "active"]
+        active = [r["row_id"] for r in rows if r["status"] == "active"] + self._flags_of(ctx, pending)
         if pending["payload"].get("_action") == ARCHIVE:
             if fields is not None:
                 raise ValidationError("an archive proposal takes no fields: approve or reject it")
@@ -549,6 +596,19 @@ class Memory:
             raise NotFound("nothing is pending review for this memory") from None
         return self._get_version(ctx, row)
 
+    def _flags_of(self, ctx: CallContext, pending: Mapping[str, Any], note: str | None = None) -> list[Any]:
+        """F14: row ids of the open flags a dream fix names; with `note` (a rejected fix) each gets it as `_triage`."""
+        out = []
+        for e in pending["evidence"]:
+            for f in self.store.versions(_memory_id(e["id"]), ctx.workspace_id, None, with_embedding=True) \
+                    if e.get("kind") == "flag" else []:
+                if f["status"] == "flag" and note:
+                    self.store.write(dict(f, version=f["version"] + 1, payload={**f["payload"], "_triage": note}),
+                                     archive=f["row_id"])
+                elif f["status"] == "flag":
+                    out.append(f["row_id"])
+        return out
+
     def _settle(self, pending: dict[str, Any], status: str, ctx: CallContext, archive: list[Any]) -> Record:
         done = self.store.settle(pending["row_id"], status, ctx.user_id, archive)
         if done is None:  # another reviewer settled it first
@@ -567,7 +627,9 @@ class Memory:
 
     def _reject(self, ctx: CallContext, id: Any) -> Record:
         pending, _ = self._pending(ctx, id)
-        return self._settle(pending, "archived" if pending["status"] == "flag" else "rejected", ctx, [])
+        done = self._settle(pending, "archived" if pending["status"] == "flag" else "rejected", ctx, [])
+        self._flags_of(ctx, pending, "fix rejected")
+        return done
 
     def promote(self, id: Any, *, workspace_id: Any = None, user_id: Any = None, run_id: Any = None,
                 agent_id: Any = None, roles: Any = ()) -> WriteResult:
@@ -1024,6 +1086,10 @@ class ScopedMemory:
 
     def get(self, id: Any) -> Record:
         return self.memory._get(self.ctx, id)
+
+    def report(self, text: Any, *, subjects: Any = None, memory_id: Any = None, suggestion: Any = None,
+               scope: str | None = None) -> Record:
+        return self.memory._report(self.ctx, text, subjects, memory_id, suggestion, scope)
 
     def history(self, id: Any) -> list[Record]:
         return self.memory._history(self.ctx, id)
