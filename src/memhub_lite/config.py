@@ -46,6 +46,10 @@ class Extraction(_Strict):
     segment_max_user_turns: int = Field(10, ge=1, strict=True)
 
 
+class Ingestion(_Strict):
+    remember_context: int = Field(30, ge=0, strict=True)  # messages a page line is read with (F10)
+
+
 class Settings(_Strict):
     memory: str = "./memory.md"
     table_prefix: str = Field("memhub", pattern=PREFIX_PATTERN)
@@ -55,6 +59,7 @@ class Settings(_Strict):
     reconcile: Reconcile = Field(default_factory=Reconcile)
     search: Search = Field(default_factory=Search)
     extraction: Extraction = Field(default_factory=Extraction)
+    ingestion: Ingestion = Field(default_factory=Ingestion)
 
 
 def _field_model(model: type[BaseModel], name: str) -> type[BaseModel] | None:
