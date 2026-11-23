@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from conftest import MAINTENANCE
+from conftest import MAINTENANCE_F2 as MAINTENANCE
 from fakes import FakeChatModel
 
 from memhub_lite import ConfigError, Memory, ValidationError

@@ -79,3 +79,13 @@ def test_stopwords_in_wheel(tmp_path):
     names = set(zipfile.ZipFile(wheel).namelist())
     assert {f"memhub_lite/stopwords/{lang}.txt" for lang in ("en", "fr", "it")} <= names
     assert "memhub_lite/stopwords/pt.txt" not in names
+
+
+def test_deepagents_extra():
+    """#13: deepagents is an extra (and a dev dependency), never a runtime dependency."""
+    import tomllib
+
+    py = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
+    assert py["project"]["optional-dependencies"]["deepagents"] == ["deepagents>=0.7.41,<0.8"]
+    assert "deepagents>=0.7.41,<0.8" in py["tool"]["uv"]["dev-dependencies"]
+    assert not any("deepagents" in d for d in py["project"]["dependencies"])

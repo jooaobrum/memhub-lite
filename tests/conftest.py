@@ -15,6 +15,9 @@ from seed import make, plant, pm, rv  # noqa: F401 - fixtures for the F3-F7 test
 DIMS = 16
 FACT_MD = Path(__file__).parent / "fixtures" / "fact.md"
 MAINTENANCE = Path(__file__).resolve().parents[1] / "examples" / "maintenance" / "memory.md"
+# the maintenance memory.md as F2-F8 shipped it (fix, machine_fact, profile, areas): the type tests keep using it after
+# #13 rewrote the example (sections, known_issue, fault_code, no areas)
+MAINTENANCE_F2 = Path(__file__).parent / "fixtures" / "maintenance_f2.md"
 
 
 @pytest.fixture(autouse=True)
