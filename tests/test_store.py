@@ -8,6 +8,7 @@ import pytest
 from fakes import DuckPool, FakeChatModel, FakeEmbeddings
 
 from memhub_lite import Memory, SchemaError
+from memhub_lite.store import SCHEMA_VERSION
 
 
 def _q(dsn, sql, *args):
@@ -36,9 +37,9 @@ def test_bootstrap_creates_tables_indexes_and_version(dsn, prefix, pool, llm, em
     try:
         Memory(db=pool, llm=llm, embedder=emb, config=cfg)
         tables = {r[0] for r in _q(dsn, "SELECT tablename FROM pg_tables WHERE tablename LIKE %s", f"{prefix}%")}
-        assert tables == {f"{prefix}_memory", f"{prefix}_meta"}
+        assert tables == {f"{prefix}_memory", f"{prefix}_meta", f"{prefix}_runs"}
         meta = _meta(dsn, prefix)
-        assert meta["schema_version"] == 1
+        assert meta["schema_version"] == SCHEMA_VERSION
         assert meta["embedding_dim"] == 16
         defs = list(_indexes(dsn, prefix).values())
         assert any("USING hnsw" in d and "vector_cosine_ops" in d for d in defs)
@@ -51,7 +52,7 @@ def test_bootstrap_creates_tables_indexes_and_version(dsn, prefix, pool, llm, em
                                  f"{prefix}_memory")}
         assert cols == {"id", "memory_id", "version", "type", "scope", "workspace_id", "user_id", "status", "content",
                         "payload", "entities", "areas", "evidence", "embedding", "run_id", "agent_id", "created_by",
-                        "observed_at", "created_at"}
+                        "observed_at", "created_at", "reviewed_by"}
     finally:
         _q(dsn, "DROP TABLE other_memory")
 
@@ -97,7 +98,7 @@ def test_concurrent_bootstrap(dsn, prefix, cfg):
     for p in pools:
         p.close()
     assert errors == []
-    assert _meta(dsn, prefix)["schema_version"] == 1
+    assert _meta(dsn, prefix)["schema_version"] == SCHEMA_VERSION
     assert _q(dsn, "SELECT count(*) FROM pg_tables WHERE tablename = %s", f"{prefix}_memory") == [(1,)]
 
 
@@ -110,23 +111,55 @@ def test_older_schema_upgraded(dsn, prefix, pool, llm, emb, cfg):
     cols = {r[0] for r in _q(dsn, "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
                              f"{prefix}_memory")}
     assert "evidence" in cols
-    assert _meta(dsn, prefix)["schema_version"] == 1
+    assert _meta(dsn, prefix)["schema_version"] == SCHEMA_VERSION
     rec = mem2.scope(workspace_id="w", user_id="u", run_id="r").get(mid)
     assert rec.content == "kept across upgrade"
     assert rec.evidence == []
+
+
+def test_version_1_table_upgraded(dsn, prefix, pool, llm, emb, cfg):
+    """F6 AC 21: a version 1 table (no `reviewed_by`, no `flag` status) is upgraded in place; its rows stay."""
+    mem = Memory(db=pool, llm=llm, embedder=emb, config=cfg)
+    mid = mem.scope(workspace_id="w", user_id="u", run_id="r").add("written at version 1").events[0].id
+    for (name,) in _q(dsn, "SELECT conname FROM pg_constraint WHERE conrelid = %s::regclass AND contype = 'c'",
+                      f"{prefix}_memory"):
+        _q(dsn, f"ALTER TABLE {prefix}_memory DROP CONSTRAINT {name}")
+    _q(dsn, f"ALTER TABLE {prefix}_memory ADD CHECK (status IN ('active', 'candidate', 'archived', 'rejected'))")
+    _q(dsn, f"ALTER TABLE {prefix}_memory DROP COLUMN reviewed_by")
+    _q(dsn, f"UPDATE {prefix}_meta SET value = '1' WHERE key = 'schema_version'")
+    mem2 = Memory(db=pool, llm=llm, embedder=emb, config=cfg)
+    assert _meta(dsn, prefix)["schema_version"] == SCHEMA_VERSION
+    m = mem2.scope(workspace_id="w", user_id="u", run_id="r")
+    rec = m.get(mid)
+    assert (rec.content, rec.reviewed_by) == ("written at version 1", None)
+    _q(dsn, f"UPDATE {prefix}_memory SET status = 'flag' WHERE memory_id = %s", mid)
+    assert [r.status for r in m.get_all(status="flag")] == ["flag"]
+
+
+def test_version_2_tables_gain_runs(dsn, prefix, pool, llm, emb, cfg):
+    """F8 AC 9: tables at version 2 get `{p}_runs`; the memory rows stay."""
+    mem = Memory(db=pool, llm=llm, embedder=emb, config=cfg)
+    mid = mem.scope(workspace_id="w", user_id="u", run_id="r").add("written at version 2").events[0].id
+    _q(dsn, f"DROP TABLE {prefix}_runs")
+    _q(dsn, f"UPDATE {prefix}_meta SET value = '2' WHERE key = 'schema_version'")
+    mem2 = Memory(db=pool, llm=llm, embedder=emb, config=cfg)
+    assert _meta(dsn, prefix)["schema_version"] == SCHEMA_VERSION
+    assert f"{prefix}_runs" in _relations(dsn, prefix)
+    assert mem2.scope(workspace_id="w", user_id="u", run_id="r").get(mid).content == "written at version 2"
 
 
 def test_newer_schema_refused(dsn, prefix, pool, llm, emb, cfg):
     Memory(db=pool, llm=llm, embedder=emb, config=cfg)
     gin = next(n for n, d in _indexes(dsn, prefix).items() if "USING gin" in d)
     _q(dsn, f"DROP INDEX {gin}")
-    _q(dsn, f"UPDATE {prefix}_meta SET value = '2' WHERE key = 'schema_version'")
+    newer = SCHEMA_VERSION + 1
+    _q(dsn, f"UPDATE {prefix}_meta SET value = '{newer}' WHERE key = 'schema_version'")
     before = _relations(dsn, prefix)
     with pytest.raises(SchemaError) as err:
         Memory(db=pool, llm=llm, embedder=emb, config=cfg)
     msg = str(err.value)
-    assert "schema version 2" in msg and "up to version 1" in msg
-    assert _meta(dsn, prefix)["schema_version"] == 2
+    assert f"schema version {newer}" in msg and f"up to version {SCHEMA_VERSION}" in msg
+    assert _meta(dsn, prefix)["schema_version"] == newer
     assert _relations(dsn, prefix) == before
     assert gin not in _indexes(dsn, prefix)
 

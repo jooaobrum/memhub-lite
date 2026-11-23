@@ -33,7 +33,17 @@ __all__ = ["ConfigError", "Dropped", "Event", "Forbidden", "Hit", "MemhubError",
 
 TEXT_TYPE = "fact"  # a plain-text add (AD-004)
 NOT_FOUND = "no such memory"
-STATUSES = ("active", "candidate", "archived", "rejected")
+STATUSES = ("active", "candidate", "archived", "rejected", "flag")
+Status = Literal["active", "candidate", "archived", "rejected", "flag"]
+AUTO = "auto"  # `reviewed_by` of a version the review rule let in without a person (L11)
+ARCHIVE = "archive"  # `payload["_action"]` of an archive proposal (F6 door 5)
+
+
+def needs_review(type_review: bool | None, scope: str, project_review: str) -> bool:
+    """F6 door 1: the type's `review` wins; else the project's (none, workspace scope only, all)."""
+    if type_review is not None:
+        return type_review
+    return project_review == "all" or (project_review == "workspace" and scope == "workspace")
 
 
 # --- results (plan doors 2 and 5) --------------------------------------------------------------------------------
@@ -45,7 +55,7 @@ class Event(BaseModel):
     id: str
     version: int
     event: Literal["ADD", "UPDATE", "MERGE", "PENDING", "CONFLICT"]
-    status: Literal["active", "candidate", "archived", "rejected"]
+    status: Status
     type: str
     scope: Literal["user", "workspace"]
     content: str
@@ -70,7 +80,7 @@ class Record(BaseModel):
     version: int
     type: str
     scope: Literal["user", "workspace"]
-    status: Literal["active", "candidate", "archived", "rejected"]
+    status: Status
     content: str
     payload: dict[str, Any]
     entities: list[Any]
@@ -81,6 +91,7 @@ class Record(BaseModel):
     run_id: str
     agent_id: str | None
     created_by: str
+    reviewed_by: str | None = None
     observed_at: datetime
     created_at: datetime
 
@@ -167,13 +178,14 @@ class Memory:
     # --- writes ---------------------------------------------------------------------------------------------
 
     def add(self, data: Any, *, type: str | None = None, scope: str | None = None, entities: Any = None,
-            evidence: Any = None, infer: bool = False, workspace_id: Any = None, user_id: Any = None,
-            run_id: Any = None, agent_id: Any = None, roles: Any = ()) -> WriteResult:
+            evidence: Any = None, infer: bool = False, thread_id: Any = None, workspace_id: Any = None,
+            user_id: Any = None, run_id: Any = None, agent_id: Any = None, roles: Any = ()) -> WriteResult:
         """A memory from fields of a memory.md type (a text is `{"content": text}`, type `fact`), with no chat model
         call; or, with `infer=True`, the memories a conversation holds (F5). `scope=None` is the type's only scope,
-        else user (AD-006). Every write is reconciled against what is stored (F4)."""
+        else user (AD-006). Every write is reconciled against what is stored (F4). A thread (`thread_id`, default
+        `run_id`) is extracted once: messages already extracted are skipped (F8)."""
         return self._add(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), data, type, scope,
-                         entities, evidence, infer)
+                         entities, evidence, infer, thread_id)
 
     def check_fields(self, type: str, fields: dict[str, Any]) -> dict[str, Any]:
         """`{"content", "payload"}` that `add` would store for these fields, or the `ValidationError` it would raise.
@@ -236,13 +248,15 @@ class Memory:
         return vector
 
     def _add(self, ctx: CallContext, data: Any, type: str | None, scope: str | None, entities: Any = None,
-             evidence: Any = None, infer: bool = False) -> WriteResult:
+             evidence: Any = None, infer: bool = False, thread_id: Any = None) -> WriteResult:
         if not isinstance(infer, bool):
             raise ValidationError(f"infer must be True or False, not {infer!r}")
+        if thread_id is not None and not (infer and isinstance(thread_id, str) and thread_id.strip()):
+            raise ValidationError(f"thread_id must be a non-blank text, given with infer=True, not {thread_id!r}")
         bound = self._entities(entities)
         extra = self._evidence(evidence)
         if infer:
-            return self._learn(ctx, extract.messages(data), bound, extra)
+            return self._learn(ctx, extract.messages(data), bound, extra, thread_id or ctx.run_id)
         if isinstance(data, str):
             data = {"content": data}
         elif not isinstance(data, dict):
@@ -254,18 +268,23 @@ class Memory:
 
     def _write(self, ctx: CallContext, spec: schema.TypeSpec, scope: str, checked: dict[str, Any],
                entities: list[dict[str, Any]], evidence: list[dict[str, Any]], areas: list[str] | None = None,
-               observed_at: datetime | None = None) -> Event:
-        """Embed once, reconcile against the peers (F4), write the version the decision asks for."""
+               observed_at: datetime | None = None, vector: list[float] | None = None,
+               route: Literal["rule", "candidate", "approved"] = "rule") -> Event:
+        """Embed once, reconcile against the peers (F4), write the version the decision asks for, routed by the review
+        rule (F6) or, for `propose` (F7), always waiting or approved by the caller."""
         content, payload = checked["content"], checked["payload"]
-        vector = self._embed(content)
+        vector = self._embed(content) if vector is None else vector
         peers = self.store.peers(ctx.workspace_id, spec.name, scope, ctx.user_id if scope == "user" else None, vector)
         new = reconcile.New(spec.name, content, payload, entities, ctx.run_id, keyed=spec.keyed)
         d = reconcile.decide(new, peers, isolated=self._isolated(), duplicate=self.settings.reconcile.duplicate,
                              judge_band=self.settings.reconcile.judge_band, judge=self.judge)
         base = {"type": spec.name, "scope": scope, "workspace_id": ctx.workspace_id, "user_id": ctx.user_id,
                     "run_id": ctx.run_id, "agent_id": ctx.agent_id, "created_by": ctx.user_id}
+        rule = needs_review(spec.review, scope, self.settings.review) if route == "rule" else route == "candidate"
+        waits = d.action == "conflict" or rule  # L11: a conflict always waits
+        status = "candidate" if waits else "active"
+        base["reviewed_by"] = None if waits else AUTO if route == "rule" else ctx.user_id
         if d.action == "add":
-            status = "active" if scope == "user" else "candidate"
             row = dict(base, memory_id=str(uuid.uuid4()), version=1, status=status, content=content, payload=payload,
                        embedding=vector, entities=d.entities, areas=areas or [], evidence=evidence,
                        observed_at=observed_at)
@@ -277,27 +296,34 @@ class Memory:
         keep = {k: t[k] for k in ("memory_id", "type", "scope", "workspace_id", "user_id", "areas", "observed_at")}
         evidence_all = reconcile.merge_evidence(t["evidence"], evidence)
         if d.action == "merge":  # evidence (and same-run subjects) only: content, status, author unchanged (AD-017)
-            row = dict(t, **keep, version=t["version"] + 1, entities=d.entities, evidence=evidence_all)
+            row = dict(t, **keep, version=t["last_version"] + 1, entities=d.entities, evidence=evidence_all)
             self.store.write(row, archive=t["row_id"])
             return Event(id=str(t["memory_id"]), version=row["version"], event="MERGE", status=t["status"],
                          type=spec.name, scope=scope, content=t["content"])
-        status = "active" if d.action == "update" and scope == "user" else "candidate"
-        row = dict(base, **keep, version=t["version"] + 1, status=status, content=content, payload=payload,
+        row = dict(base, **keep, version=t["last_version"] + 1, status=status, content=content, payload=payload,
                    embedding=vector, entities=d.entities, evidence=evidence_all)
-        replaces = d.action == "update" and not (t["status"] == "active" and status == "candidate")
+        replaces = d.action == "update" and not (t["status"] == "active" and waits)
         self.store.write(row, archive=t["row_id"] if replaces else None)  # AD-018, AD-019
         return Event(id=str(t["memory_id"]), version=row["version"], event=d.action.upper(), status=status,
                      type=spec.name, scope=scope, content=content)
 
     def _learn(self, ctx: CallContext, msgs: list[extract.Message], bound: list[dict[str, Any]],
-               evidence: list[dict[str, Any]]) -> WriteResult:
-        """F5: one extraction call per slice, ground, then reconcile and write each kept candidate."""
+               evidence: list[dict[str, Any]], thread: str) -> WriteResult:
+        """F5: one extraction call per slice, ground, then reconcile and write each kept candidate. F8: only the
+        messages after the thread's watermark, which then moves to the last message (not if a write raised)."""
         result = WriteResult(events=[])
-        for part in extract.slices(msgs, self.settings.extraction.segment_max_user_turns):
+        mark = self.store.watermark(ctx.workspace_id, thread)
+        new = extract.unseen(msgs, *mark) if mark else msgs
+        if not new:
+            return result
+        first = len(msgs) - len(new)  # position of the slice's first message in the call
+        for part in extract.slices(new, self.settings.extraction.segment_max_user_turns):
+            first += len(part)
             candidates = extract.extract(self.llm, extract.prompt(self.project, part))
             if candidates is None:
                 result.dropped.append(Dropped(content=None, reason="bad_output: the model's answer could not be read "
-                                                                   "twice; nothing was kept from this slice"))
+                                                                   "twice; nothing was kept from messages "
+                                                                   f"{first - len(part)}-{first - 1}"))
                 continue
             for c in candidates:
                 kept = extract.ground(c, part, self.project, bound)
@@ -308,6 +334,8 @@ class Memory:
                 quotes = [{"kind": "message", "id": q.message_id, "quote": q.quote} for q in kept.quotes]
                 result.events.append(self._write(ctx, kept.spec, self._scope(kept.spec, None), kept.checked,
                                                  kept.entities, [*quotes, *evidence], kept.areas, kept.observed_at))
+        self.store.advance(ctx.workspace_id, thread, msgs[-1].id, len(msgs), ctx.run_id,
+                           {"messages": len(new), "events": len(result.events), "dropped": len(result.dropped)})
         return result
 
     def update(self, id: Any, fields: Any, *, workspace_id: Any = None, user_id: Any = None, run_id: Any = None,
@@ -337,19 +365,25 @@ class Memory:
             checked = schema.check(spec, {**active["payload"], **fields})
             vector = self._embed(checked["content"])
             version = max(r["version"] for r in rows) + 1
+            # F6: the owner's edit of a type that requires review is an edit proposal; an approver's edit of a
+            # workspace memory is reviewed by them; any other edit is let in by the rule
+            proposal = active["scope"] == "user" and spec.review is True
+            status = "candidate" if proposal else "active"
+            reviewed_by = None if proposal else ctx.user_id if active["scope"] == "workspace" else AUTO
+            pending = [r["row_id"] for r in rows if r["status"] == "candidate" and r["version"] > active["version"]]
             row = {"memory_id": str(mid), "version": version, "type": active["type"], "scope": active["scope"],
-                       "workspace_id": active["workspace_id"], "user_id": active["user_id"], "status": "active",
+                       "workspace_id": active["workspace_id"], "user_id": active["user_id"], "status": status,
                        "content": checked["content"], "payload": checked["payload"], "embedding": vector,
                        "entities": active["entities"], "areas": active["areas"], "evidence": active["evidence"],
                        "observed_at": active["observed_at"], "run_id": ctx.run_id, "agent_id": ctx.agent_id,
-                       "created_by": f"user:{ctx.user_id}"}  # a person's edit (AD-020)
+                       "created_by": f"user:{ctx.user_id}", "reviewed_by": reviewed_by}  # a person's edit (AD-020)
             try:
-                self.store.write(row, archive=active["row_id"])
+                self.store.write(row, archive=pending if proposal else [active["row_id"], *pending])
             except psycopg.errors.UniqueViolation:
                 if attempt:
                     raise
                 continue  # another update took this version: read again and merge over it
-            return WriteResult(events=[Event(id=str(mid), version=version, event="UPDATE", status="active",
+            return WriteResult(events=[Event(id=str(mid), version=version, event="UPDATE", status=status,
                                              type=active["type"], scope=active["scope"], content=checked["content"])])
         raise AssertionError("unreachable")
 
@@ -357,6 +391,187 @@ class Memory:
         role = self.settings.roles.approve
         if row["scope"] == "workspace" and role not in ctx.roles:
             raise Forbidden(f"{doing} a workspace memory needs the {role!r} role")
+
+    # --- proposals (F7) ---------------------------------------------------------------------------------------
+
+    def propose(self, type: str, fields: Any, *, scope: str | None = None, entities: Any = None, evidence: Any = None,
+                approve: bool = False, memory_id: Any = None, user_requested: bool = False, workspace_id: Any = None,
+                user_id: Any = None, run_id: Any = None, agent_id: Any = None, roles: Any = ()) -> WriteResult:
+        """A memory that waits for review whatever the rule says, or is active when `approve=True` and the caller may
+        approve it. `memory_id` corrects the caller's own pending candidate. A proposal close to one a reviewer
+        rejected is refused (a `rejected:` drop) unless `user_requested`."""
+        return self._propose(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), type, fields, scope,
+                             entities, evidence, approve, memory_id, user_requested)
+
+    def _propose(self, ctx: CallContext, type: str, fields: Any, scope: str | None, entities: Any, evidence: Any,
+                 approve: Any, memory_id: Any, user_requested: Any) -> WriteResult:
+        for name, value in (("approve", approve), ("user_requested", user_requested)):
+            if not isinstance(value, bool):
+                raise ValidationError(f"{name} must be True or False, not {value!r}")
+        spec = self._type(type)
+        scope = self._scope(spec, scope)
+        if isinstance(fields, str):
+            fields = {"content": fields}
+        elif not isinstance(fields, dict):
+            raise ValidationError(f"propose takes a text or a fields mapping, not {fields.__class__.__name__}")
+        checked = schema.check(spec, fields)
+        bound = self._entities(entities)
+        extra = self._evidence(evidence)
+        if approve and not self._may_review(ctx, {"scope": scope, "type": spec.name, "user_id": ctx.user_id}):
+            raise Forbidden(f"approving a {spec.name} needs the {self.settings.roles.approve!r} role")
+        route: Literal["candidate", "approved"] = "approved" if approve else "candidate"
+        if memory_id is not None:
+            return self._correct(ctx, spec, memory_id, checked, bound, extra, route)
+        vector = self._embed(checked["content"])
+        if not user_requested:
+            new = reconcile.New(spec.name, checked["content"], checked["payload"], bound, ctx.run_id)
+            owner = ctx.user_id if scope == "user" else None
+            for r in self.store.rejected(ctx.workspace_id, spec.name, scope, owner, vector):
+                if reconcile.comparable(new, r, self._isolated()) and (
+                        reconcile.same_text(r["content"], new.content)
+                        or r["similarity"] >= self.settings.reconcile.duplicate):
+                    return WriteResult(events=[], dropped=[Dropped(
+                        content=json.dumps(checked["payload"], default=str),
+                        reason=f"rejected: a reviewer rejected this before (#{r['memory_id']})")])
+        return WriteResult(events=[self._write(ctx, spec, scope, checked, bound, extra, vector=vector, route=route)])
+
+    def _correct(self, ctx: CallContext, spec: schema.TypeSpec, memory_id: Any, checked: dict[str, Any],
+                 entities: list[dict[str, Any]], evidence: list[dict[str, Any]], route: str) -> WriteResult:
+        """F7 door 4: the caller's own pending candidate gets version n+1; n is archived."""
+        rows = self.store.versions(_memory_id(memory_id), ctx.workspace_id, ctx.user_id)
+        if not rows or rows[-1]["created_by"] != ctx.user_id:
+            raise NotFound(NOT_FOUND)
+        last = rows[-1]
+        if last["status"] != "candidate":
+            raise ValidationError("only a pending candidate can be corrected")
+        if last["type"] != spec.name:
+            raise ValidationError(f"memory {memory_id} is a {last['type']}, not a {spec.name}")
+        status = "active" if route == "approved" else "candidate"
+        row = dict(last, version=last["version"] + 1, status=status, content=checked["content"],
+                   payload=checked["payload"], embedding=self._embed(checked["content"]),
+                   entities=entities or last["entities"],
+                   evidence=reconcile.merge_evidence(last["evidence"], evidence), run_id=ctx.run_id,
+                   agent_id=ctx.agent_id, reviewed_by=ctx.user_id if status == "active" else None)
+        archive = [last["row_id"]] + ([r["row_id"] for r in rows if r["status"] == "active"] if status == "active"
+                                      else [])
+        self.store.write(row, archive=archive)
+        return WriteResult(events=[Event(id=str(last["memory_id"]), version=row["version"], event="UPDATE",
+                                         status=status, type=spec.name, scope=last["scope"],
+                                         content=checked["content"])])
+
+    # --- review (F6) -----------------------------------------------------------------------------------------
+
+    def _requires_review(self, row: Mapping[str, Any]) -> bool:
+        spec = self.project.types.get(row["type"])
+        return spec is None or spec.review is True  # a type memory.md no longer declares: the approver decides
+
+    def _sees(self, ctx: CallContext, row: Mapping[str, Any]) -> bool:
+        """Workspace rows and the caller's own; an approver also sees user rows of types that require review."""
+        return (row["scope"] == "workspace" or row["user_id"] == ctx.user_id
+                or (self.settings.roles.approve in ctx.roles and self._requires_review(row)))
+
+    def _may_review(self, ctx: CallContext, row: Mapping[str, Any]) -> bool:
+        """AD-027: the approver for workspace rows and user rows whose type requires review; else the owner."""
+        if row["scope"] == "workspace" or self._requires_review(row):
+            return self.settings.roles.approve in ctx.roles
+        return row["user_id"] == ctx.user_id
+
+    def queue(self, *, workspace_id: Any = None, user_id: Any = None, run_id: Any = None, agent_id: Any = None,
+              roles: Any = ()) -> list[Record]:
+        """The pending versions (candidates and flags) this caller may review, oldest first."""
+        return self._queue(CallContext.of(workspace_id, user_id, run_id, agent_id, roles))
+
+    def _queue(self, ctx: CallContext) -> list[Record]:
+        return [Record.of(r) for r in self.store.pending(ctx.workspace_id)
+                if self._sees(ctx, r) and self._may_review(ctx, r)]
+
+    def _pending(self, ctx: CallContext, id: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """The memory's pending version and all its versions; NotFound if the caller cannot see it or nothing waits,
+        Forbidden if they see it but may not review it."""
+        rows = self.store.versions(_memory_id(id), ctx.workspace_id, None)
+        if not rows or not self._sees(ctx, rows[-1]):
+            raise NotFound(NOT_FOUND)
+        pending = next((r for r in reversed(rows) if r["status"] in ("candidate", "flag")), None)
+        if pending is None:
+            raise NotFound("nothing is pending review for this memory")
+        if not self._may_review(ctx, pending):
+            raise Forbidden(f"reviewing this memory needs the {self.settings.roles.approve!r} role")
+        return pending, rows
+
+    def approve(self, id: Any, fields: Any = None, *, workspace_id: Any = None, user_id: Any = None,
+                run_id: Any = None, agent_id: Any = None, roles: Any = ()) -> Record:
+        """Make the pending version the one in force (or archive the memory, for an archive proposal). With `fields`,
+        edit it first: merged, checked and re-embedded like any write; the proposed text stays in `history`."""
+        return self._approve(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), id, fields)
+
+    def _approve(self, ctx: CallContext, id: Any, fields: Any) -> Record:
+        pending, rows = self._pending(ctx, id)
+        if pending["status"] == "flag":
+            raise ValidationError("a flag is not a memory: reject it to dismiss it")
+        active = [r["row_id"] for r in rows if r["status"] == "active"]
+        if pending["payload"].get("_action") == ARCHIVE:
+            if fields is not None:
+                raise ValidationError("an archive proposal takes no fields: approve or reject it")
+            return self._settle(pending, "archived", ctx, active)
+        if fields is None:
+            return self._settle(pending, "active", ctx, active)
+        if isinstance(fields, str):
+            fields = {"content": fields}
+        elif not isinstance(fields, dict):
+            raise ValidationError(f"approve takes a text or a fields mapping, not {fields.__class__.__name__}")
+        spec = self._type(pending["type"])
+        key = pending["payload"].get("key")
+        if spec.keyed and "key" in fields and not (
+                isinstance(fields["key"], str) and fields["key"].strip().casefold() == str(key).casefold()):
+            raise ValidationError(f"{spec.name}: key cannot change on approve ({key!r} -> {fields['key']!r}): "
+                                  "reject it and add a new memory instead")
+        checked = schema.check(spec, {**pending["payload"], **fields})
+        row = dict(pending, version=max(r["version"] for r in rows) + 1, status="active", content=checked["content"],
+                   payload=checked["payload"], embedding=self._embed(checked["content"]), run_id=ctx.run_id,
+                   agent_id=ctx.agent_id, created_by=f"reviewer:{ctx.user_id}", reviewed_by=ctx.user_id)
+        try:
+            self.store.write(row, archive=[pending["row_id"], *active])
+        except psycopg.errors.UniqueViolation:
+            raise NotFound("nothing is pending review for this memory") from None
+        return self._get_version(ctx, row)
+
+    def _settle(self, pending: dict[str, Any], status: str, ctx: CallContext, archive: list[Any]) -> Record:
+        done = self.store.settle(pending["row_id"], status, ctx.user_id, archive)
+        if done is None:  # another reviewer settled it first
+            raise NotFound("nothing is pending review for this memory")
+        return Record.of(done)
+
+    def _get_version(self, ctx: CallContext, row: Mapping[str, Any]) -> Record:
+        rows = self.store.versions(_memory_id(row["memory_id"]), ctx.workspace_id, None)
+        return Record.of(next(r for r in rows if r["version"] == row["version"]))
+
+    def reject(self, id: Any, *, workspace_id: Any = None, user_id: Any = None, run_id: Any = None,
+               agent_id: Any = None, roles: Any = ()) -> Record:
+        """The pending version becomes `rejected` (still findable, F6 door 4); a flag is dismissed (`archived`). An
+        active version below it stays in force."""
+        return self._reject(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), id)
+
+    def _reject(self, ctx: CallContext, id: Any) -> Record:
+        pending, _ = self._pending(ctx, id)
+        return self._settle(pending, "archived" if pending["status"] == "flag" else "rejected", ctx, [])
+
+    def promote(self, id: Any, *, workspace_id: Any = None, user_id: Any = None, run_id: Any = None,
+                agent_id: Any = None, roles: Any = ()) -> WriteResult:
+        """Share the caller's active user memory with the workspace: written again as a workspace memory, reconciled
+        and routed like any add; the user memory stays as it is."""
+        return self._promote(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), id)
+
+    def _promote(self, ctx: CallContext, id: Any) -> WriteResult:
+        mid = _memory_id(id)
+        row = self.store.active(mid, ctx.workspace_id, ctx.user_id)
+        if row is None or row["scope"] != "user":
+            raise NotFound(NOT_FOUND)
+        spec = self._type(row["type"])
+        scope = self._scope(spec, "workspace")
+        checked = schema.check(spec, row["payload"])
+        evidence = reconcile.merge_evidence(row["evidence"], [{"kind": "memory", "id": str(mid)}])
+        return WriteResult(events=[self._write(ctx, spec, scope, checked, row["entities"], evidence, row["areas"],
+                                               row["observed_at"])])
 
     def delete(self, id: Any, *, hard: bool = False, workspace_id: Any = None, user_id: Any = None,
                run_id: Any = None, agent_id: Any = None, roles: Any = ()) -> None:
@@ -465,8 +680,8 @@ class ScopedMemory:
         self.ctx = ctx
 
     def add(self, data: Any, *, type: str | None = None, scope: str | None = None, entities: Any = None,
-            evidence: Any = None, infer: bool = False) -> WriteResult:
-        return self.memory._add(self.ctx, data, type, scope, entities, evidence, infer)
+            evidence: Any = None, infer: bool = False, thread_id: Any = None) -> WriteResult:
+        return self.memory._add(self.ctx, data, type, scope, entities, evidence, infer, thread_id)
 
     def check_fields(self, type: str, fields: dict[str, Any]) -> dict[str, Any]:
         return self.memory.check_fields(type, fields)
@@ -492,3 +707,20 @@ class ScopedMemory:
 
     def delete_all(self) -> int:
         return self.memory.store.erase_user(self.ctx.workspace_id, self.ctx.user_id)
+
+    def queue(self) -> list[Record]:
+        return self.memory._queue(self.ctx)
+
+    def propose(self, type: str, fields: Any, *, scope: str | None = None, entities: Any = None, evidence: Any = None,
+                approve: bool = False, memory_id: Any = None, user_requested: bool = False) -> WriteResult:
+        return self.memory._propose(self.ctx, type, fields, scope, entities, evidence, approve, memory_id,
+                                    user_requested)
+
+    def approve(self, id: Any, fields: Any = None) -> Record:
+        return self.memory._approve(self.ctx, id, fields)
+
+    def reject(self, id: Any) -> Record:
+        return self.memory._reject(self.ctx, id)
+
+    def promote(self, id: Any) -> WriteResult:
+        return self.memory._promote(self.ctx, id)

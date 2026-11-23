@@ -56,7 +56,8 @@ def same_text(a: str, b: str) -> bool:
 
 
 def by_person(row: Row) -> bool:
-    return str(row.get("created_by") or "").startswith(PEOPLE)
+    """An active version a person wrote: a new value raises CONFLICT. A pending candidate is amended (L17)."""
+    return row.get("status") == "active" and str(row.get("created_by") or "").startswith(PEOPLE)
 
 
 def union(base: list[dict[str, Any]], more: list[dict[str, Any]]) -> list[dict[str, Any]]:

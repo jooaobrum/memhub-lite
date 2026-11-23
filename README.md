@@ -22,6 +22,20 @@ Every write is reconciled: a duplicate on the same machines merges its evidence,
 raises a `CONFLICT` when a person set it), and memories on different machines never merge. See
 `examples/maintenance/app.py`.
 
+Review: a type's `review:` in memory.md wins, else the project's `review: none | workspace | all` (default
+`workspace`). A row let in without a person gets `reviewed_by="auto"`; a `CONFLICT` always waits.
+
+```python
+lead = mem.scope(workspace_id="plant-a", user_id="lead-03", run_id="review", roles=["approver"])
+for rec in lead.queue():                          # candidates and flags you may review, oldest first
+    lead.approve(rec.id, fields={...})            # or lead.approve(rec.id) / lead.reject(rec.id)
+m.promote(note_id)                                # share your own note with the workspace (waits for review)
+m.propose("fix", fields, entities=[p101])         # always waits; refused if a reviewer rejected it before
+m.add(messages, infer=True, thread_id=session)    # a thread is extracted once: a re-run writes nothing
+```
+
+See `examples/maintenance/review.py` and `examples/maintenance/backfill_mlflow.py` (past MLflow sessions).
+
 `db` is a `psycopg.Connection` or any pool with `.connection()`; memhub never closes it. Settings come
 from defaults < `memhub.yaml` < `MEMHUB_*` env < `Memory(config={...})`.
 

@@ -14,9 +14,9 @@ def m(i):
     return {"type": "machine", "id": i}
 
 
-def row(content="fix A", sim=0.5, entities=(), run="r1", key=None, created_by="tech-42", mid="M1"):
+def row(content="fix A", sim=0.5, entities=(), run="r1", key=None, created_by="tech-42", mid="M1", status="active"):
     return {"memory_id": mid, "content": content, "similarity": sim, "entities": list(entities), "run_id": run,
-            "payload": {"key": key} if key else {"content": content}, "created_by": created_by}
+            "payload": {"key": key} if key else {"content": content}, "created_by": created_by, "status": status}
 
 
 def new(content="fix A", entities=(), run="r1", keyed=False, key=None):
@@ -93,6 +93,8 @@ def test_rule_keyed_slot():
     assert go(new("seal: A", [m("P-101")], keyed=True, key="seal"), person).action == "merge"
     reviewer = [{**peers[0], "created_by": "reviewer:lead-03"}]
     assert go(new("seal: B", [m("P-101")], keyed=True, key="seal"), reviewer).action == "conflict"
+    pending = [{**person[0], "status": "candidate"}]  # F6 L17: a person's pending candidate is amended
+    assert go(new("seal: B", [m("P-101")], keyed=True, key="seal"), pending).action == "update"
 
 
 def test_rule_keyed_slot_needs_no_judge():

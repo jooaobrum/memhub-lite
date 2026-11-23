@@ -19,10 +19,13 @@ from psycopg.rows import dict_row
 from memhub_lite.errors import SchemaError
 from memhub_lite.filters import AnyOf, EntityIs, Node
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 HNSW_MAX_DIMS = 2000  # pgvector's HNSW limit for `vector`
+STATUSES = ("active", "candidate", "archived", "rejected", "flag")
+STATUS_SQL = "(" + ", ".join(f"'{s}'" for s in STATUSES) + ")"
+PENDING = ("candidate", "flag")
 
-# name and declaration: version 1 of `{p}_memory` (plan door 3)
+# name and declaration: version 2 of `{p}_memory` (F1 door 3; F6 door 6 adds `reviewed_by` and status `flag`)
 COLUMNS: list[tuple[str, str]] = [
     ("id", "uuid PRIMARY KEY"),
     ("memory_id", "uuid NOT NULL"),
@@ -31,7 +34,7 @@ COLUMNS: list[tuple[str, str]] = [
     ("scope", "text NOT NULL CHECK (scope IN ('user', 'workspace'))"),
     ("workspace_id", "text NOT NULL"),
     ("user_id", "text NOT NULL"),
-    ("status", "text NOT NULL CHECK (status IN ('active', 'candidate', 'archived', 'rejected'))"),
+    ("status", "text NOT NULL CHECK (status IN " + STATUS_SQL + ")"),
     ("content", "text NOT NULL"),
     ("payload", "jsonb NOT NULL DEFAULT '{}'"),
     ("entities", "jsonb NOT NULL DEFAULT '[]'"),
@@ -41,6 +44,7 @@ COLUMNS: list[tuple[str, str]] = [
     ("run_id", "text NOT NULL"),
     ("agent_id", "text"),
     ("created_by", "text NOT NULL"),
+    ("reviewed_by", "text"),
     ("observed_at", "timestamptz NOT NULL DEFAULT now()"),
     ("created_at", "timestamptz NOT NULL DEFAULT now()"),
 ]
@@ -50,7 +54,19 @@ READ_COLUMNS = [name for name, _ in COLUMNS if name != "embedding"]
 # Version 1 is reached by adding any column a pre-1 table lacks (`id` and `memory_id` key every older table).
 # `<memory>`, `<meta>` and `<dims>` are filled in when the step runs.
 UPGRADES: dict[int, list[str]] = {
-    1: [f"ALTER TABLE <memory> ADD COLUMN IF NOT EXISTS {name} {decl}" for name, decl in COLUMNS if name != "id"],
+    1: [f"ALTER TABLE <memory> ADD COLUMN IF NOT EXISTS {name} {decl}" for name, decl in COLUMNS
+        if name not in ("id", "reviewed_by")],
+    2: ["ALTER TABLE <memory> ADD COLUMN IF NOT EXISTS reviewed_by text",
+        # the status CHECK gains `flag`: drop it under whatever name Postgres gave it, add it again
+        ("DO $$ DECLARE c text; BEGIN FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = '<memory>'::regclass "
+         "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%status%' LOOP "
+         "EXECUTE format('ALTER TABLE <memory> DROP CONSTRAINT %I', c); END LOOP; END $$"),
+        "ALTER TABLE <memory> ADD CHECK (status IN " + STATUS_SQL + ")"],
+    # F8: one watermark per thread (L18)
+    3: [("CREATE TABLE IF NOT EXISTS <runs> (workspace_id text NOT NULL, thread_id text NOT NULL, "
+         "last_message_id text NOT NULL, message_count int NOT NULL, run_id text NOT NULL, "
+         "started_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), "
+         "counts jsonb NOT NULL DEFAULT '{}', PRIMARY KEY (workspace_id, thread_id))")],
 }
 
 
@@ -61,6 +77,7 @@ class Store:
         self.dims = dims
         self.memory = sql.Identifier(f"{prefix}_memory")
         self.meta = sql.Identifier(f"{prefix}_meta")
+        self.runs = sql.Identifier(f"{prefix}_runs")
 
     # --- connection -------------------------------------------------------------------------------------------
 
@@ -77,10 +94,10 @@ class Store:
     def _fill(self, cur: psycopg.Cursor, ddl: str) -> bytes:
         """DDL with the quoted table names and the embedding size written in (no `{}` formatting: DDL holds `'{}'`)."""
         return (ddl.replace("<memory>", self.memory.as_string(cur)).replace("<meta>", self.meta.as_string(cur))
-                .replace("<dims>", str(self.dims))).encode()
+                .replace("<runs>", self.runs.as_string(cur)).replace("<dims>", str(self.dims))).encode()
 
     def _sql(self, text: str) -> sql.Composed:
-        return sql.SQL(text).format(memory=self.memory, meta=self.meta)
+        return sql.SQL(text).format(memory=self.memory, meta=self.meta, runs=self.runs)
 
     # --- schema -----------------------------------------------------------------------------------------------
 
@@ -144,12 +161,13 @@ class Store:
 
     def _insert(self, cur: psycopg.Cursor, row: dict[str, Any]) -> None:
         cols = ["id", "memory_id", "version", "type", "scope", "workspace_id", "user_id", "status", "content",
-                "payload", "entities", "areas", "evidence", "embedding", "run_id", "agent_id", "created_by"]
+                "payload", "entities", "areas", "evidence", "embedding", "run_id", "agent_id", "created_by",
+                "reviewed_by"]
         values = [uuid.uuid4(), row["memory_id"], row["version"], row["type"], row["scope"], row["workspace_id"],
                   row["user_id"], row["status"], row["content"], json.dumps(row["payload"]),
                   json.dumps(row.get("entities") or []), list(row.get("areas") or []),
                   json.dumps(row.get("evidence") or []), vector_text(row["embedding"]), row["run_id"],
-                  row.get("agent_id"), row["created_by"]]
+                  row.get("agent_id"), row["created_by"], row.get("reviewed_by")]
         if row.get("observed_at") is not None:
             cols.append("observed_at")
             values.append(row["observed_at"])
@@ -157,12 +175,26 @@ class Store:
         cur.execute(self._sql("INSERT INTO {memory} (" + ", ".join(cols) + ") VALUES (" + marks + ")"), values)
 
     def write(self, row: dict[str, Any], archive: Any = None) -> None:
-        """Insert a version and, in the same transaction, set the version row `archive` (its row id) to archived.
-        `UNIQUE (memory_id, version)` refuses a second writer of the same version."""
+        """Insert a version and, in the same transaction, set the version rows `archive` (a row id or a list) to
+        archived. `UNIQUE (memory_id, version)` refuses a second writer of the same version."""
         with self.tx() as cur:
-            if archive is not None:
-                cur.execute(self._sql("UPDATE {memory} SET status = 'archived' WHERE id = %s"), (archive,))
+            for row_id in _ids(archive):
+                cur.execute(self._sql("UPDATE {memory} SET status = 'archived' WHERE id = %s"), (row_id,))
             self._insert(cur, row)
+
+    def settle(self, row_id: Any, status: str, reviewed_by: str, archive: Any = None) -> dict[str, Any] | None:
+        """F6: a pending version (`candidate` or `flag`) set to `status` by a reviewer, and the rows `archive`
+        archived, in one transaction. None when the version is no longer pending (another reviewer was first)."""
+        with self.tx() as cur:
+            cur.execute(self._sql("UPDATE {memory} SET status = %s, reviewed_by = %s WHERE id = %s AND status IN "
+                                  "('candidate', 'flag') RETURNING " + ", ".join(READ_COLUMNS)),
+                        (status, reviewed_by, row_id))
+            done = cur.fetchone()
+            if done is None:
+                return None
+            for other in _ids(archive):
+                cur.execute(self._sql("UPDATE {memory} SET status = 'archived' WHERE id = %s"), (other,))
+            return done
 
     def _visible(self, extra: str) -> sql.Composed:
         return self._sql(
@@ -175,14 +207,16 @@ class Store:
                         (memory_id, workspace_id, user_id))
             return cur.fetchone()
 
-    def versions(self, memory_id: uuid.UUID, workspace_id: str, user_id: str, *,
+    def versions(self, memory_id: uuid.UUID, workspace_id: str, user_id: str | None, *,
                  with_embedding: bool = False) -> list[dict[str, Any]]:
-        """Every version of a visible memory, oldest first (`id` is the row id, for `write(archive=)`)."""
+        """Every version of a visible memory, oldest first (`id` is the row id, for `write(archive=)`).
+        `user_id=None` reads any user's rows: the caller decides who may see them (F6 review)."""
         cols = ", ".join(["id AS row_id", *READ_COLUMNS] + (["embedding::text AS embedding"] if with_embedding else []))
+        mine = "" if user_id is None else " AND (scope = 'workspace' OR user_id = %s)"
         with self.tx() as cur:
-            cur.execute(self._sql("SELECT " + cols + " FROM {memory} WHERE memory_id = %s AND workspace_id = %s "
-                                  "AND (scope = 'workspace' OR user_id = %s) ORDER BY version"),
-                        (memory_id, workspace_id, user_id))
+            cur.execute(self._sql("SELECT " + cols + " FROM {memory} WHERE memory_id = %s AND workspace_id = %s"
+                                  + mine + " ORDER BY version"),
+                        (memory_id, workspace_id) + (() if user_id is None else (user_id,)))
             rows = cur.fetchall()
         for r in rows:
             if "embedding" in r:
@@ -253,8 +287,9 @@ class Store:
 
     def peers(self, workspace_id: str, type: str, scope: str, owner: str | None,
               vector: list[float]) -> list[dict[str, Any]]:
-        """F4 reconcile: the newest version of each memory of this workspace, type, scope (and user, for user scope)
-        whose newest status is active or candidate, nearest first, with `similarity`."""
+        """F4 reconcile: the newest active or candidate version of each memory of this workspace, type, scope (and
+        user, for user scope), nearest first, with `similarity` and `last_version` (the memory's highest version,
+        whatever its status: a rejected n+1 must not hide an active n, F6)."""
         params: list[Any] = [vector_text(vector), workspace_id, type, scope]
         owner_sql = ""
         if owner is not None:
@@ -263,14 +298,60 @@ class Store:
         with self.tx() as cur:
             cur.execute(self._sql(
                 "SELECT * FROM (SELECT DISTINCT ON (memory_id) id AS row_id, " + ", ".join(READ_COLUMNS)
-                + ", embedding::text AS embedding, 1 - (embedding <=> %s::vector) AS similarity FROM {memory} "
+                + ", embedding::text AS embedding, 1 - (embedding <=> %s::vector) AS similarity, "
+                "max(version) OVER (PARTITION BY memory_id) AS last_version FROM {memory} "
                 "WHERE workspace_id = %s AND type = %s AND scope = %s" + owner_sql
-                + " ORDER BY memory_id, version DESC) newest WHERE status IN ('active', 'candidate') "
-                "ORDER BY similarity DESC"), params)
+                + " ORDER BY memory_id, (status IN ('active', 'candidate')) DESC, version DESC) newest "
+                "WHERE status IN ('active', 'candidate') ORDER BY similarity DESC"), params)
             rows = cur.fetchall()
         for r in rows:
             r["embedding"] = parse_vector(r["embedding"])
         return rows
+
+    def pending(self, workspace_id: str) -> list[dict[str, Any]]:
+        """F6 queue: every pending version (`candidate`, `flag`) of the workspace, any user, oldest first; the caller
+        keeps the ones it may review."""
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT " + ", ".join(READ_COLUMNS) + " FROM {memory} WHERE workspace_id = %s "
+                                  "AND status IN ('candidate', 'flag') ORDER BY created_at, version"), (workspace_id,))
+            return cur.fetchall()
+
+    def rejected(self, workspace_id: str, type: str, scope: str, owner: str | None,
+                 vector: list[float]) -> list[dict[str, Any]]:
+        """F6 door 4: the rejected versions of this workspace, type, scope (and user, for user scope), nearest first,
+        with `similarity`. A dismissed flag is archived, so it is never here. Read by F7 `propose` and #12."""
+        params: list[Any] = [vector_text(vector), workspace_id, type, scope]
+        owner_sql = ""
+        if owner is not None:
+            owner_sql = " AND user_id = %s"
+            params.append(owner)
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT " + ", ".join(READ_COLUMNS) + ", 1 - (embedding <=> %s::vector) AS "
+                                  "similarity FROM {memory} WHERE status = 'rejected' AND workspace_id = %s AND type = %s "
+                                  "AND scope = %s" + owner_sql + " ORDER BY similarity DESC"), params)
+            return cur.fetchall()
+
+    # --- thread watermark (F8) ---------------------------------------------------------------------------------
+
+    def watermark(self, workspace_id: str, thread_id: str) -> tuple[str, int] | None:
+        """The thread's last extracted message id and how many messages the thread had then."""
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT last_message_id, message_count FROM {runs} WHERE workspace_id = %s "
+                                  "AND thread_id = %s"), (workspace_id, thread_id))
+            row = cur.fetchone()
+        return None if row is None else (row["last_message_id"], row["message_count"])
+
+    def advance(self, workspace_id: str, thread_id: str, last_message_id: str, message_count: int, run_id: str,
+                counts: dict[str, int]) -> None:
+        """Move the thread's watermark; `counts` are added to the ones stored."""
+        with self.tx() as cur:
+            cur.execute(self._sql(
+                "INSERT INTO {runs} AS r (workspace_id, thread_id, last_message_id, message_count, run_id, counts) "
+                "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (workspace_id, thread_id) DO UPDATE SET "
+                "last_message_id = EXCLUDED.last_message_id, message_count = EXCLUDED.message_count, "
+                "run_id = EXCLUDED.run_id, updated_at = now(), counts = (SELECT jsonb_object_agg(k, "
+                "coalesce((r.counts->>k)::int, 0) + (EXCLUDED.counts->>k)::int) FROM jsonb_object_keys(EXCLUDED.counts) k)"),
+                (workspace_id, thread_id, last_message_id, message_count, run_id, json.dumps(counts)))
 
     def archive(self, row_id: Any) -> None:
         with self.tx() as cur:
@@ -291,6 +372,10 @@ class Store:
 # Content folded in SQL as `search.fold` folds it (NFKD, combining marks removed, lower case).
 FOLDED_CONTENT = "replace(lower(regexp_replace(normalize(content, NFKD), %s, '', 'g')), 'ß', 'ss')"
 COMBINING_MARKS = "[\u0300-\u036f]"
+
+
+def _ids(rows: Any) -> list[Any]:
+    return [] if rows is None else list(rows) if isinstance(rows, (list, tuple)) else [rows]
 
 
 def vector_text(embedding: list[float]) -> str:
