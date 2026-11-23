@@ -153,7 +153,7 @@ def test_entity_and_area_reasons(project, tmp_path):
 def test_entities_default_not_override(project):
     assert one(C7, project, [P101]).entities == [{"type": "machine", "id": "P-102"}]
     assert one(C1, project, [P101]).entities == [P101]
-    assert one(C3, project, [P101]).entities == [{"type": "model", "id": "grundfos-cr-32"}, P101]
+    assert one(C3, project, [P101]).entities == [{"type": "model", "id": "GRUNDFOS-CR-32"}, P101]  # subject ids normalised (F11, AD-032)
 
 
 # --- S4 -------------------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 7,
+  "next_id": 16,
   "lessons": [
     {
       "id": "L-001",
@@ -112,6 +112,168 @@
       ],
       "created": "2026-11-14T18:34:48Z",
       "last_seen": "2026-11-14T18:34:48Z"
+    },
+    {
+      "id": "L-007",
+      "key": "surviving_mutant::a text match the criterion calls case and spacing insensitive needs an example that differs in case and spacing not one copied exactly",
+      "text": "A text match the criterion calls case- and spacing-insensitive needs an example that differs in case and spacing, not one copied exactly.",
+      "signal": "surviving_mutant",
+      "scope": "extract",
+      "status": "candidate",
+      "features": [
+        "line-check"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "extract.py _cite (extract)"
+      ],
+      "created": "2026-11-23T11:48:19Z",
+      "last_seen": "2026-11-23T11:48:19Z"
+    },
+    {
+      "id": "L-008",
+      "key": "spec_precision_gap::a prompt criterion that names content per item asserts that content for every item not only a heading per item",
+      "text": "A prompt criterion that names content per item asserts that content for every item, not only a heading per item.",
+      "signal": "spec_precision_gap",
+      "scope": "tests",
+      "status": "candidate",
+      "features": [
+        "line-check"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "test_line_check.py test_one_call_and_prompt (tests)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
+    },
+    {
+      "id": "L-009",
+      "key": "ac_gap::an id shortened against its neighbours must be computed only over the rows that display it or an unrelated row changes it",
+      "text": "An id shortened against its neighbours must be computed only over the rows that display it, or an unrelated row changes it.",
+      "signal": "ac_gap",
+      "scope": "pages",
+      "status": "candidate",
+      "features": [
+        "page-view"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "pages.py build_page short_ids (pages)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
+    },
+    {
+      "id": "L-010",
+      "key": "surviving_mutant::an order declared by a config file needs fixture names whose declared order differs from their alphabetical order",
+      "text": "An order declared by a config file needs fixture names whose declared order differs from their alphabetical order.",
+      "signal": "surviving_mutant",
+      "scope": "pages",
+      "status": "candidate",
+      "features": [
+        "page-view"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "pages.py _readme order (pages)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
+    },
+    {
+      "id": "L-011",
+      "key": "surviving_mutant::every tie break in a sort key needs rows that tie on all earlier keys",
+      "text": "Every tie-break in a sort key needs rows that tie on all earlier keys.",
+      "signal": "surviving_mutant",
+      "scope": "pages",
+      "status": "candidate",
+      "features": [
+        "page-view"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "pages.py _order (pages)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
+    },
+    {
+      "id": "L-012",
+      "key": "surviving_mutant::a rule with a branch per page kind needs a test on each kind the catch all page included",
+      "text": "A rule with a branch per page kind needs a test on each kind, the catch-all page included.",
+      "signal": "surviving_mutant",
+      "scope": "pages",
+      "status": "candidate",
+      "features": [
+        "page-view"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "pages.py waiting general (pages)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
+    },
+    {
+      "id": "L-013",
+      "key": "surviving_mutant::a normalisation applied to one entity kind needs an assertion that the other kinds stay as given",
+      "text": "A normalisation applied to one entity kind needs an assertion that the other kinds stay as given.",
+      "signal": "surviving_mutant",
+      "scope": "filters",
+      "status": "candidate",
+      "features": [
+        "page-view"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "filters.py _entity (filters)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
+    },
+    {
+      "id": "L-014",
+      "key": "spec_precision_gap::when ids are normalised on write the plan must say which read operators normalise too partial matches are the easy one to miss",
+      "text": "When ids are normalised on write, the plan must say which read operators normalise too; partial matches are the easy one to miss.",
+      "signal": "spec_precision_gap",
+      "scope": "filters",
+      "status": "candidate",
+      "features": [
+        "page-view"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "filters.py prefix/contains (filters)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
+    },
+    {
+      "id": "L-015",
+      "key": "spec_precision_gap::a criterion with not empty and not x needs an example of the empty value as well as x",
+      "text": "A criterion with 'not empty and not X' needs an example of the empty value as well as X.",
+      "signal": "spec_precision_gap",
+      "scope": "tests",
+      "status": "candidate",
+      "features": [
+        "page-view"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "test_pages.py tags_by_provenance (tests)"
+      ],
+      "created": "2026-11-23T11:48:20Z",
+      "last_seen": "2026-11-23T11:48:20Z"
     }
   ]
 }

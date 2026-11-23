@@ -16,6 +16,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 
 from memhub_lite.errors import ValidationError
+from memhub_lite.schema import subject_id
 
 FIELDS = ("entities", "entity_type", "types", "areas", "observed_at", "content")
 COMBINATORS = ("AND", "OR", "NOT")
@@ -146,6 +147,7 @@ class Declared:
     types: tuple[str, ...]
     areas: tuple[str, ...]
     entities: tuple[str, ...]
+    isolated: tuple[str, ...] = ()  # entity types whose exact ids are normalised like stored ones (AD-032)
 
 
 def parse(filters: Any, declared: Declared, *, types: Any = None, widen: bool = False) -> Parsed:
@@ -263,8 +265,9 @@ def _entity(e: Any, declared: Declared) -> EntityIs:
                               f", got {e!r} (id is required)")
     _declared("entity type", (e["type"],) if isinstance(e["type"], str) else (repr(e["type"]),), declared.entities)
     id_ = e["id"]
+    same = subject_id if e["type"] in declared.isolated else str
     if isinstance(id_, str) and id_:
-        return EntityIs(e["type"], "in", (id_,))
+        return EntityIs(e["type"], "in", (same(id_),))
     if not isinstance(id_, dict) or len(id_) != 1:
         raise ValidationError(f'an entity id is a string or one of {{"in" | "prefix" | "contains": ...}}, got {id_!r}')
     op, arg = next(iter(id_.items()))
@@ -273,7 +276,7 @@ def _entity(e: Any, declared: Declared) -> EntityIs:
     if op == "in":
         if not isinstance(arg, list) or not arg:
             raise ValidationError(f"entity id in takes a non-empty list, got {arg!r}")
-        return EntityIs(e["type"], "in", tuple(_text("entity id", "in", a) for a in arg))
+        return EntityIs(e["type"], "in", tuple(same(_text("entity id", "in", a)) for a in arg))
     return EntityIs(e["type"], op, (_text("entity id", op, arg),))
 
 

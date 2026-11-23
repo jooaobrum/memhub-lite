@@ -308,6 +308,18 @@ class Store:
             r["embedding"] = parse_vector(r["embedding"])
         return rows
 
+    def folder_rows(self, workspace_id: str, scope: str, user_id: str) -> list[dict[str, Any]]:
+        """F11 pages: the folder's active rows (workspace scope, or the caller's user scope) and the caller's own
+        pending rows (`created_by` is the caller or `user:<caller>`), oldest first."""
+        mine = "" if scope == "workspace" else " AND user_id = %s"
+        params: list[Any] = [workspace_id, scope] + ([] if scope == "workspace" else [user_id])
+        params += [user_id, f"user:{user_id}"]
+        with self.tx() as cur:
+            cur.execute(self._sql("SELECT " + ", ".join(READ_COLUMNS) + " FROM {memory} WHERE workspace_id = %s "
+                                  "AND scope = %s" + mine + " AND (status = 'active' OR (status IN ('candidate', "
+                                  "'flag') AND created_by IN (%s, %s))) ORDER BY created_at, version"), params)
+            return cur.fetchall()
+
     def pending(self, workspace_id: str) -> list[dict[str, Any]]:
         """F6 queue: every pending version (`candidate`, `flag`) of the workspace, any user, oldest first; the caller
         keeps the ones it may review."""

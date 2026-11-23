@@ -316,3 +316,16 @@ def render(spec: TypeSpec, payload: dict[str, Any]) -> str:
             continue
         out.append(text.format_map(texts))
     return "".join(out)
+
+
+_SUBJECT_SEP = re.compile(r"[\s_]")
+
+
+def subject_id(value: str) -> str:
+    """AD-032: a subject id as stored and shown: trimmed, upper case, each space and `_` -> `-` (`p 205` -> `P-205`)."""
+    return _SUBJECT_SEP.sub("-", value.strip()).upper()
+
+
+def subjects(entities: list[dict[str, Any]], isolated: Any) -> list[dict[str, Any]]:
+    """`entities` with the id of each entity of an `isolate` type normalised; a tag id stays as given."""
+    return [dict(e, id=subject_id(e["id"])) if e["type"] in isolated else dict(e) for e in entities]

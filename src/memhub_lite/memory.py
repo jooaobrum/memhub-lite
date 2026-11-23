@@ -15,21 +15,22 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 import psycopg
 from pydantic import BaseModel, Field
 
-from memhub_lite import extract, reconcile, schema, search
+from memhub_lite import extract, pages, reconcile, schema, search
 from memhub_lite.config import Project, Settings, load
 from memhub_lite.errors import ConfigError, Forbidden, MemhubError, NotFound, SchemaError, ValidationError
 from memhub_lite.filters import Declared, parse
+from memhub_lite.pages import Page
 from memhub_lite.store import Store
 
-__all__ = ["ConfigError", "Dropped", "Event", "Forbidden", "Hit", "MemhubError", "Memory", "NotFound", "Record",
-           "SchemaError", "ScopedMemory", "ValidationError", "WriteResult"]
+__all__ = ["ConfigError", "Dropped", "Event", "Forbidden", "Hit", "MemhubError", "Memory", "NotFound", "Page",
+           "Record", "SchemaError", "ScopedMemory", "ValidationError", "WriteResult"]
 
 TEXT_TYPE = "fact"  # a plain-text add (AD-004)
 NOT_FOUND = "no such memory"
@@ -219,7 +220,7 @@ class Memory:
             if e["type"] not in self.project.entities:
                 raise ValidationError(f"entities.{i}: unknown entity type {e['type']!r} (declared types: {declared})")
             out.append(dict(e))
-        return out
+        return schema.subjects(out, self._isolated())  # AD-032
 
     @staticmethod
     def _evidence(evidence: Any) -> list[dict[str, Any]]:
@@ -331,7 +332,9 @@ class Memory:
                     result.dropped.append(Dropped(content=json.dumps({"type": c.type, "fields": c.fields},
                                                                      default=str), reason=kept))
                     continue
-                quotes = [{"kind": "message", "id": q.message_id, "quote": q.quote} for q in kept.quotes]
+                role = {m.id: m.role for m in part}  # a page tells the user's words from the assistant's (AD-034)
+                quotes = [{"kind": "message", "id": q.message_id, "quote": q.quote, "role": role[q.message_id]}
+                          for q in kept.quotes]
                 result.events.append(self._write(ctx, kept.spec, self._scope(kept.spec, None), kept.checked,
                                                  kept.entities, [*quotes, *evidence], kept.areas, kept.observed_at))
         self.store.advance(ctx.workspace_id, thread, msgs[-1].id, len(msgs), ctx.run_id,
@@ -626,7 +629,7 @@ class Memory:
 
     def _declared(self) -> Declared:
         return Declared(tuple(sorted(self.project.types)), tuple(sorted(self.project.areas)),
-                        tuple(sorted(self.project.entities)))
+                        tuple(sorted(self.project.entities)), tuple(self._isolated()))
 
     def search(self, query: Any, *, top_k: Any = 5, types: Any = None, filters: Any = None, widen: Any = False,
                hybrid: Any = None, workspace_id: Any = None, user_id: Any = None, run_id: Any = None,
@@ -670,6 +673,24 @@ class Memory:
         tree = parse(filters, self._declared(), types=types).tree()
         rows = self.store.current(ctx.workspace_id, ctx.user_id, tree)
         return [Record.of(r) for r in rows if status is None or r["status"] == status]
+
+    # --- pages (F11) ------------------------------------------------------------------------------------------
+
+    def render(self, path: Any, *, personal: Any = False, workspace_id: Any = None, user_id: Any = None,
+               run_id: Any = None, agent_id: Any = None, roles: Any = ()) -> Page:
+        """A page rebuilt from the database: `README.md`, `general.md` or `<entity type>/<id>.md` of the team folder
+        (workspace memories) or, with `personal=True`, of the caller's own memories (AD-033). Nothing is stored."""
+        return self._render(CallContext.of(workspace_id, user_id, run_id, agent_id, roles), path, personal)
+
+    def _render(self, ctx: CallContext, path: Any, personal: Any) -> Page:
+        if not isinstance(path, str):
+            raise ValidationError(f"path must be a text such as 'machine/P-101.md', not {path!r}")
+        if not isinstance(personal, bool):
+            raise ValidationError(f"personal must be True or False, not {personal!r}")
+        where = pages.parse_path(path, self._isolated())
+        folder = pages.Folder("user" if personal else "workspace", ctx.workspace_id, ctx.user_id)
+        rows = self.store.folder_rows(folder.workspace_id, folder.scope, ctx.user_id)
+        return pages.build_page(self.project, folder, where, rows, datetime.now(UTC))
 
 
 class ScopedMemory:
@@ -724,3 +745,6 @@ class ScopedMemory:
 
     def promote(self, id: Any) -> WriteResult:
         return self.memory._promote(self.ctx, id)
+
+    def render(self, path: Any, *, personal: Any = False) -> Page:
+        return self.memory._render(self.ctx, path, personal)

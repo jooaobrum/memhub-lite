@@ -1,0 +1,44 @@
+[
+ {
+  "file": "src/memhub_lite/store.py",
+  "old": "mine = \"\" if scope == \"workspace\" else \" AND user_id = %s\"",
+  "new": "mine = \"\" if scope == \"workspace\" else \" AND (user_id = %s OR TRUE)\"",
+  "proof": "uv run pytest tests/test_pages.py -k \"team_and_personal_folders\"",
+  "label": "personal folder no longer limited to the caller's user rows (C1)"
+ },
+ {
+  "file": "src/memhub_lite/pages.py",
+  "old": "key=lambda k: (isolated.index(k[0]), k[1]))",
+  "new": "key=lambda k: (k[0], k[1]))",
+  "proof": "uv run pytest tests/test_pages.py -k \"readme\"",
+  "label": "README orders entity types alphabetically, not in memory.md order (C4)"
+ },
+ {
+  "file": "src/memhub_lite/pages.py",
+  "old": "return row[\"observed_at\"], row[\"created_at\"], str(row[\"memory_id\"])",
+  "new": "return row[\"observed_at\"], str(row[\"memory_id\"])",
+  "proof": "uv run pytest tests/test_pages.py -k \"sections_follow_memory_md\"",
+  "label": "line order tie-break skips created_at (C7)"
+ },
+ {
+  "file": "src/memhub_lite/pages.py",
+  "old": "if subject else not subjects(r, isolated))]",
+  "new": "if subject else True)]",
+  "proof": "uv run pytest tests/test_pages.py -k \"pending_section\"",
+  "label": "general.md pending lists every pending row, subjects included (C14)"
+ },
+ {
+  "file": "src/memhub_lite/filters.py",
+  "old": "same = subject_id if e[\"type\"] in declared.isolated else str",
+  "new": "same = subject_id",
+  "proof": "uv run pytest tests/test_pages.py -k \"subject_ids_normalised\"",
+  "label": "tag-type filter ids normalised like subject ids (C5)"
+ },
+ {
+  "file": "src/memhub_lite/pages.py",
+  "old": "ids = short_ids([r[\"memory_id\"] for r in [*own, *copied]])",
+  "new": "ids = short_ids([r[\"memory_id\"] for r in [*own, *copied, *waiting]])",
+  "proof": "uv run pytest tests/test_pages.py -k \"short_ids_ignore_pending_rows\"",
+  "label": "finding 1 / C19: pending rows lengthen short ids"
+ }
+]
