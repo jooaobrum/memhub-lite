@@ -55,16 +55,23 @@ class FakeChatModel:
     def __init__(self, queue: list[Any] | None = None):
         self.queue = list(queue or [])
         self.calls = 0
+        self.invokes = 0  # model calls only (`calls` also counts with_structured_output)
+        self.prompts: list[Any] = []
 
     def with_structured_output(self, schema: Any, **_kwargs: Any) -> FakeChatModel:
         self.calls += 1
         return self
 
-    def invoke(self, *_args: Any, **_kwargs: Any) -> Any:
+    def invoke(self, *args: Any, **_kwargs: Any) -> Any:
         self.calls += 1
+        self.invokes += 1
+        self.prompts.append(args[0] if args else None)
         if not self.queue:
             raise AssertionError("FakeChatModel queue exhausted")
-        return self.queue.pop(0)
+        out = self.queue.pop(0)
+        if isinstance(out, BaseException):
+            raise out
+        return out
 
 
 class DuckPool:
