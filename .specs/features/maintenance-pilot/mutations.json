@@ -40,5 +40,19 @@
   "new": "        if False:\n            return Decision(\"conflict\", slot, new.entities)",
   "proof": "uv run pytest tests/e2e/test_simulation.py -k \"test_scenario_3\"",
   "label": "a person's slot is overwritten (C5 #8)"
+ },
+ {
+  "file": "examples/maintenance/memory.py",
+  "old": "    routes = {\"/memories/\": module.MemhubBackend(memory, workspace_from=lambda ctx: ctx[\"plant\"],",
+  "new": "    routes = {\"/memories/\": module.MemhubBackend(memory, workspace_from=lambda ctx: \"plant-7\",",
+  "proof": "uv run pytest tests/test_example_memory.py -k \"test_build_agent_reads_memory\"",
+  "label": "finding 13 / C2: build_agent ignores the context's plant"
+ },
+ {
+  "file": "examples/maintenance/memory.py",
+  "old": "                                                 user_from=lambda ctx: ctx[\"user\"], **backend)}",
+  "new": "                                                 user_from=lambda ctx: \"anna\", **backend)}",
+  "proof": "uv run pytest tests/test_example_memory.py -k \"test_build_agent_reads_memory\"",
+  "label": "finding 13 / C2: build_agent ignores the context's user"
  }
 ]

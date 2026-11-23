@@ -157,6 +157,10 @@ None - no route. `Memory.write_page` / `ScopedMemory.write_page` and `PageChange
 | Assumption | Chosen default | Rationale | Confirmed? |
 | --- | --- | --- | --- |
 | Flag type | the first memory.md type the folder's scope may hold | a flag needs a type column; memhub used `fact` or the first type | n |
+| A new line on a cause's page | the page subject is a plain subject; a cause only through ` · cause` | a new line says nothing about causes (Verifier finding 8) | n |
+| Suffix ids | a suffix is ` · cause|also|affects` followed by ids only (no spaces); words after ` · also` are text | content may hold ` · also replace gasket` (Verifier finding 3) | n |
+| One change per memory per call | a second change of a memory in the same call is refused (`changes twice in one write`) | two version n+1 rows would collide (Verifier finding 4) | n |
+| A page read in part | a whole write holding a partial `@@ lines a-b of N @@` window is refused; the #13 backend serves pages whole | unread lines would read as removed (Verifier finding 1) | n |
 | A suffix id's entity type | the memory's own subject with that id, else the page subject's type, else the first isolate type | suffixes print ids only | n |
 | Permission | page writes follow the review rule only (no approver role check); a waiting change goes to the approver | issue: "Saved vs pending follows … the same rule as add" | n |
 | `(needs review)` | appended to `pending review: <text>` of new and edited lines in the personal folder | issue row "type needs review in personal folder" | n |

@@ -68,5 +68,75 @@
   "new": "                out[(kind_of, sid)] = False",
   "proof": "uv run pytest tests/test_write_page.py -k \"test_suffix_change or test_suffix_on_a_cause_page\"",
   "label": "a `· cause` suffix id is stored as a plain subject (C15)"
+ },
+ {
+  "file": "src/memhub_lite/pages.py",
+  "old": "            raise ValidationError(PARTIAL)  # lines past the window would read as removed",
+  "new": "            pass",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_partial_read_refused\"",
+  "label": "finding 1 / C26: a page read in part is written whole"
+ },
+ {
+  "file": "src/memhub_lite/pages.py",
+  "old": "        return ops  # a line with a changed id may be any of the page's lines: nothing is read as removed",
+  "new": "        pass",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_id_changed_refused\"",
+  "label": "finding 2 / C19: a changed id with edited text archives the memory"
+ },
+ {
+  "file": "src/memhub_lite/pages.py",
+  "old": "_SUFFIX = re.compile(r\"(cause|also|affects)\\s+([A-Za-z0-9][\\w.-]*(?:\\s*,\\s*[A-Za-z0-9][\\w.-]*)*)\")",
+  "new": "_SUFFIX = re.compile(r\"(cause|also|affects)\\s+(.+)\")",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_suffix_words_inside_content\"",
+  "label": "finding 3 / C27: words after · also are read as subjects"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "        if mid in self.touched:\n            return True",
+  "new": "        if mid in self.touched:\n            return False",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_one_change_per_memory_per_write\"",
+  "label": "finding 4 / C28: two changes of one memory collide"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "        planned = self.fresh.get((spec.name, pages.norm(content)))",
+  "new": "        planned = None",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_two_new_lines_one_memory\"",
+  "label": "finding 5 / C29: two new lines make two copies"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "        self.known.add(pages.norm(op.text))",
+  "new": "        pass",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_same_new_line_twice\"",
+  "label": "finding 7 / C30: a repeated new line is checked twice"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "            if not missing:\n                return False",
+  "new": "            if not missing:\n                return None",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_new_line_repeating_a_memory_of_this_page\"",
+  "label": "finding 7 / C31: a repeat of this page's memory is copied"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "        if self.mem._rejected(self.ctx, spec.name, self.folder.scope, checked, entities, vector):",
+  "new": "        if False:",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_edit_repeating_a_rejected_memory\"",
+  "label": "finding 7 / C32: an edit repeating a rejected memory is kept"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "                              embedding=vector, entities=entities,",
+  "new": "                              embedding=vector, entities=current[\"entities\"],",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_edit_and_suffix_in_one_line\"",
+  "label": "finding 7 / C33: an edit drops its new suffix"
+ },
+ {
+  "file": "src/memhub_lite/memory.py",
+  "old": "            return self._pending(current[\"content\"], mid, self.folder.scope == \"user\"), [write]",
+  "new": "            return self._pending(current[\"content\"], mid), [write]",
+  "proof": "uv run pytest tests/test_write_page.py -k \"test_suffix_change_personal_needs_review\"",
+  "label": "finding 6 / C34: a waiting personal suffix change omits (needs review)"
  }
 ]

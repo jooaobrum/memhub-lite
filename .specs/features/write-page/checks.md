@@ -1,10 +1,10 @@
 # F12: Write a page back - checks
 
-Mutations: 10
+Mutations: 20
 Build: `uv run ruff check src tests examples`; `uv run python -m compileall -q src`
 Plan: `.specs/features/write-page/plan.md`
 
-25 checks in 6 slices · 7 one-way doors · 0 open
+35 checks in 6 slices · 7 one-way doors · 0 open
 
 ## Checks
 
@@ -19,7 +19,7 @@ Proof: `uv run pytest tests/test_write_page.py -k "test_new_line_pending_team"`
 **C3** - `remark` (no type `review`) saves in the personal folder and waits in the team folder; `qualification` (`review: true`, user) waits with `pending review: I am qualified for HV work (needs review)` (AC 1)
 Proof: `uv run pytest tests/test_write_page.py -k "test_review_rule_personal_and_team"`
 
-**C4** - Nobody said it (`memory: null`), only the assistant said it, the quote is nowhere, and a window with no user message (no model call) each give `flag: Team uses Amex for travel (no supporting quote)`: one `flag` row of the first type the folder may hold (`safety` team, `note` personal), the line's subjects, evidence `{kind: run}`; not in search; listed as `[flag]` (AC 2)
+**C4** - Nobody said it (`memory: null`), only the assistant said it, the quote is nowhere, and a window with no user message (no model call) each give `flag: Team uses Amex for travel (no supporting quote)`: one `flag` row (its id on `PageChange.memory_id`) of the first type the folder may hold (`safety` team, `note` personal), the line's subjects, evidence `{kind: run}`; not in search; listed as `[flag]` (AC 2)
 Proof: `uv run pytest tests/test_write_page.py -k "test_flag_when_nobody_said_it or test_flag_type_in_personal_folder"`
 
 **C5** - A `require` failure → `refused: require: …`, an injected line → `refused: injection: …`, two unreadable answers → `refused: memory check failed, try again`; nothing written (AC 2)
@@ -72,7 +72,7 @@ Proof: `uv run pytest tests/test_write_page.py -k "test_remove_last_subject_wait
 **C18** - Editing or removing the CR-32 known issue under `## From model CR-32` on P-101 → `refused: #<id> belongs to model/CR-32.md: edit it there`, 0 calls, nothing written; the unchanged page is `no change`; editing it on `model/CR-32.md` works (AC 12)
 Proof: `uv run pytest tests/test_write_page.py -k "test_model_lines_refused_on_machine_page"`
 
-**C19** - An invented id → `refused: line #deadbeef id changed` and an id written on two lines → that refusal twice; 0 calls; the memories unchanged (the refused line is not read as a removal) (AC 13)
+**C19** - An invented id (with the text unchanged, or edited too) → `refused: line #deadbeef id changed`; an id written on two lines (edited or unchanged) → that refusal twice; 0 calls; the memories unchanged (a refused line is never read as a removal) (AC 13; Verifier finding 2)
 Proof: `uv run pytest tests/test_write_page.py -k "test_id_changed_refused"`
 
 **C20** - Editing the title, How-to-read, model link line and a pending line → `no change`; the page with deepagents' `@@ lines … @@` and line-number gutter → `no change`; 0 calls (AC 14)
@@ -95,6 +95,37 @@ Proof: `uv run pytest tests/test_write_page.py -k "test_one_transaction or test_
 **C25** - One page with an edit, two new lines, a suffix change and a removal → 3 model calls, results in written order then removals (AC 19)
 Proof: `uv run pytest tests/test_write_page.py -k "test_model_calls_per_line"`
 
+### Appended after verification
+
+**C26** - A whole write holding deepagents' `@@ lines 1-100 of 132 @@` or `@@ lines 101-132 of 132 @@` (a page read in part) raises `the page was read in part: read it whole, then write it`; the memory missing from the text stays active, 0 calls (AC 15; Verifier finding 1)
+Proof: `uv run pytest tests/test_write_page.py -k "test_partial_read_refused"`
+
+**C27** - A memory whose content holds ` · also replace gasket`, written back unchanged, is `no change`; a new line `Check the seal · also the gasket` names only the page subject (AC 8, AC 14; Verifier finding 3)
+Proof: `uv run pytest tests/test_write_page.py -k "test_suffix_words_inside_content"`
+
+**C28** - An edit of a memory and a new line widening the same memory in one write: `saved #<id>: …` then `refused: #<id> changes twice in one write: write one change, then the other`; one new version, no stale error (AC 18; Verifier finding 4)
+Proof: `uv run pytest tests/test_write_page.py -k "test_one_change_per_memory_per_write"`
+
+**C29** - Two new lines checked to the same type and content → one memory: `saved #<id>: the guard rattles`, then `widened #<id>: also P-109`; entities P-101, P-109 (AC 6; Verifier finding 5)
+Proof: `uv run pytest tests/test_write_page.py -k "test_two_new_lines_one_memory"`
+
+**C30** - The same new line written twice (case and spacing differ) is checked once and saved once (AC 4; Verifier finding 7)
+Proof: `uv run pytest tests/test_write_page.py -k "test_same_new_line_twice"`
+
+**C31** - A new line whose checked content is a memory already on this subject (written differently) → `no change`, no row (AC 4, AC 6; Verifier finding 7)
+Proof: `uv run pytest tests/test_write_page.py -k "test_new_line_repeating_a_memory_of_this_page"`
+
+**C32** - An edit whose checked content equals a rejected memory → `refused: a reviewer rejected this before`, v1 only (AC 3, AC 7; Verifier finding 7)
+Proof: `uv run pytest tests/test_write_page.py -k "test_edit_repeating_a_rejected_memory"`
+
+**C33** - A text edit and a new suffix in one line → `saved #<id>: …` and v2 carries P-101 and P-102 (AC 7, AC 8; Verifier finding 7)
+Proof: `uv run pytest tests/test_write_page.py -k "test_edit_and_suffix_in_one_line"`
+
+**C34** - A suffix change of a personal `qualification` → `pending review: qualified LV (needs review)`, a candidate (AC 8; Verifier finding 6)
+Proof: `uv run pytest tests/test_write_page.py -k "test_suffix_change_personal_needs_review"`
+
+**C35** - A new line on `machine/C-2.md` stores C-2 as a plain subject (Verifier finding 8: plan Assumptions)
+Proof: `uv run pytest tests/test_write_page.py -k "test_new_line_on_a_cause_page"`
 ## Coverage
 
 | Set (size) | Member -> proof | Unproven |
@@ -121,7 +152,7 @@ Proof: `uv run pytest tests/test_write_page.py -k "test_model_calls_per_line"`
 ## Handoff
 
 - **Settled mid-build:** `diff` counts the text of every written line (id or not) when deciding a removal, as memhub does - an id-changed line is not also read as a removal (C19)
-- **Dispatched:** none yet
-- **Boundary:** C1-C25
+- **Dispatched:** Verifier (independent sub-agent) at `781b58a` - returned, findings closed at `f9508bd` (see verification.md)
+- **Boundary:** C1-C25 at `a8004cc`, C26-C35 at `f9508bd`
 - **Abandoned:** none
 - **Deviations:** none

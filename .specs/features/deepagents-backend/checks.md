@@ -1,10 +1,10 @@
 # F13: deepagents backend - checks
 
-Mutations: 7
+Mutations: 14
 Build: `uv run ruff check src tests examples`; `uv run python -m compileall -q src`
 Plan: `.specs/features/deepagents-backend/plan.md`
 
-24 checks in 3 slices · 3 one-way doors · 0 open
+29 checks in 3 slices · 3 one-way doors · 0 open
 
 ## Checks
 
@@ -13,7 +13,7 @@ Plan: `.specs/features/deepagents-backend/plan.md`
 **C1** - `ls /memories/` shows `team/` and `user/`; the team folder shows `README.md`, `general.md`, `machine/`, `model/`; `/memories/user/` shows only `anna/`. The README lists `- machine/P-101.md: 3 memories, last 2026-10-01` (the model line not counted), P-102, `model/CR-32.md`, `general.md`. `machine/P-101.md` starts `# Memory: P-101 (plant-7)`, has `model: CR-32 → model/CR-32.md` and the sections How to read, Machine fact, Known issue, Fix, `From model CR-32 (shared by 2 units)` in that order; `model/CR-32.md` shows `units: P-101, P-102`. bob's folder and plant-9 → `not found` (AC 1, AC 2, AC 7 S1)
 Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_s1_reading"`
 
-**C2** - A user / workspace id with `..` and two templates naming the same path are refused; `messages_from=` is read for the quote check; a write outside a graph run reports `saved #…` on `path`, and the lines stay when `path` is rewritten (as `CompositeBackend` does); `download_files` returns the page bytes and `file_not_found` outside the folders; `write` / `edit` outside the caller's folders answer `not found` and write nothing (AC 1-AC 4)
+**C2** - A user id with `..` or `/` and two templates naming the same path are refused; `messages_from=` is read for the quote check; a write outside a graph run reports `saved #…` on `path`, and the lines stay when `path` is rewritten (as `CompositeBackend` does); `download_files` returns the page bytes and `file_not_found` outside the folders; `write` / `edit` outside the caller's folders answer `not found` and write nothing (AC 1-AC 4)
 Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_backend_folders_and_ids"`
 
 **C3** - The backend imports only `Memory, NotFound, ValidationError` from `memhub_lite` and calls only `memory.render` / `memory.write_page`; no module of `src/memhub_lite` imports deepagents (AC 5)
@@ -86,6 +86,22 @@ Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_s19_new_mach
 **C24** - S20 general: a plant-wide line on `general.md` → pending with no entities; after approve on `general.md` and on neither machine page
 Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_s20_general"`
 
+### Appended after verification
+
+**C25** - 120 personal notes on P-101 (a 120+ line page): `read_file` (default limit 100) shows `note 119`, the whole write back answers only `saved #…` (no `archived`), 121 notes stay (AC 1, AC 4; Verifier finding 1)
+Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_long_page_read_whole_and_written_back"`
+
+**C26** - A line only the agent said (its own AI message in the graph) → `flag: The team uses Amex for travel (no supporting quote)`: the graph's AI messages count as the assistant's (AC 3; Verifier finding 10)
+Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_assistant_only_quote_from_the_graph_is_a_flag"`
+
+**C27** - A user message sent as content blocks (text + image) is read for the quote check: the line saves (AC 3; Verifier finding 10)
+Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_content_blocks_from_the_graph"`
+
+**C28** - `grep E47` under `team/plant-7/machine` → P-101 and P-102, under `model` → nothing; `read_file offset=2 limit=1` starts at the page's third line; `max_count=1` → 1 match of 2 (AC 1; Verifier finding 10)
+Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_grep_path_and_read_offset"`
+
+**C29** - `edit(..., replace_all=True)` reports its real `occurrences` (1, then more than 1) and an unchanged result is `no change` (AC 1; Verifier finding 11)
+Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_edit_reports_occurrences"`
 ## Coverage
 
 | Set (size) | Member -> proof | Unproven |
@@ -110,7 +126,7 @@ Proof: `uv run pytest tests/e2e/test_deepagents_backend.py -k "test_s20_general"
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none yet
-- **Boundary:** C1-C24
+- **Dispatched:** Verifier (independent sub-agent) at `781b58a` - returned, findings closed at `f9508bd` (see verification.md)
+- **Boundary:** C1-C24 at `65f0803`, C25-C29 at `f9508bd`
 - **Abandoned:** none
 - **Deviations:** the e2e reads with `read_file` and writes with `write_file` / `edit_file` exactly as issue #13 lists; F2-F8 type tests moved to a frozen copy of the old example memory.md (`tests/fixtures/maintenance_f2.md`); the example's own tests now expect `machine_fact` to save at once (`review: false`)
