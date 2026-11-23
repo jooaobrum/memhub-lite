@@ -24,7 +24,7 @@
   "file": "src/memhub_lite/search.py",
   "old": "if r[\"similarity\"] >= min_similarity]",
   "new": "if r[\"similarity\"] > min_similarity]",
-  "proof": "uv run pytest tests/test_search.py -k \"min_similarity_keeps_keyword_hits\"",
+  "proof": "uv run pytest tests/test_search.py -k \"min_similarity\"",
   "label": "C7 vector hit at exactly min_similarity kept -> dropped"
  }
 ]

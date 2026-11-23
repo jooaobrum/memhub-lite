@@ -84,6 +84,18 @@ def test_min_similarity_keeps_keyword_hits(plant, pm, emb):
     assert low_vec not in got and got[low_kw] == "keyword" and got[edge] == "vector"
 
 
+def test_min_similarity_boundary_is_inclusive(pool, llm, emb, cfg, plant, pm):
+    """A vector hit whose similarity equals min_similarity exactly is kept. The bar is set to the similarity the
+    database measured for the row: float4 vectors make a seeded 0.3 come back as 0.30000001."""
+    from seed import PLANT
+    edge = seed(plant, "coupling offset", sim=0.3)
+    seed(plant, "filler", sim=-0.5)
+    measured = next(h.similarity for h in ask(pm, emb, "q") if h.id == edge)
+    exact = Memory(db=pool, llm=llm, embedder=emb, config={**cfg, "memory": str(PLANT),
+                                                           "search": {"min_similarity": measured}})
+    assert edge in ids(ask(exact.scope(**A42), emb, "q"))
+
+
 def test_search_visibility(plant, pm, emb):
     mine = seed(plant, "E47 own note", sim=0.9, scope="user")
     shared = seed(plant, "E47 shared", sim=0.9)

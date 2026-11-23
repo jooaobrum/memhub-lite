@@ -32,7 +32,7 @@ Proof: `uv run pytest tests/test_search.py -k "max_df_over_searchable_rows"`
 
 **C7** - `min_similarity: 0.3`: a vector-only hit at 0.2 is absent, a keyword hit at 0.2 is present, a vector-only hit at exactly 0.3 is present (AC 7, AD-013)
 Proof: `uv run pytest tests/test_filters.py -k "min_similarity_vector_only"`
-Proof: `uv run pytest tests/test_search.py -k "min_similarity_keeps_keyword_hits"`
+Proof: `uv run pytest tests/test_search.py -k "min_similarity_keeps_keyword_hits or min_similarity_boundary_is_inclusive"`
 
 **C8** - Search returns only active rows of the bound workspace (workspace scope or own user scope): a candidate, an archived version, `tech-17`'s user fact holding `E47` and a `plant-b` row holding `E47` are all absent, with hybrid on (AC 8)
 Proof: `uv run pytest tests/test_search.py -k "search_visibility"`
@@ -202,8 +202,8 @@ Proof: `uv run pytest tests/test_manage.py -k "public_surface"`
 
 ## Handoff
 
-- **Settled mid-build:** none
-- **Dispatched:** none yet
-- **Boundary:** none yet
+- **Settled mid-build:** (1) `min_similarity` is applied to the vector leg itself, so a row below it that the keyword leg finds is a `keyword` hit (AC 1 and AC 7 both call such a row a keyword hit; with the filter only after fusion it would be `both`). AD-013's outcome is unchanged: vector-only hits below the bar are dropped, keyword hits kept. (2) `get_all` lists a memory under its *current* version: the active one if any, else the newest (F4 writes a `candidate` change above an active version; with "newest version" such a memory would vanish from `get_all()`). AC 25's examples hold under both readings. (3) `update` writes `created_by = "user:<user_id>"` (AD-020, F4), which refines AC 30's "from the call". (4) `test_clean_install_exports_and_three_dependencies` (F1 C1) now installs with `--no-cache`: uv reused a stale 0.1.0 wheel that lacked `Hit`
+- **Dispatched:** none - no independent Verifier sub-agent was started (not asked for); mutations were injected by the author's script
+- **Boundary:** see `proofs.md`
 - **Abandoned:** none
 - **Walked:** n/a - no screen
