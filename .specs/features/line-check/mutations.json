@@ -1,0 +1,44 @@
+[
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "    for role in (\"user\", \"assistant\"):",
+  "new": "    for role in (\"assistant\", \"user\"):",
+  "proof": "uv run pytest tests/test_line_check.py -k \"quote_in_user_and_assistant\"",
+  "label": "C2 quote cites assistant before user"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "said = said[-context:] if context > 0 else []",
+  "new": "said = said[-context - 1:] if context > 0 else []",
+  "proof": "uv run pytest tests/test_line_check.py -k \"nothing_said\"",
+  "label": "C11 window one message too wide"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "(not project.types[n].scopes\n",
+  "new": "(False\n",
+  "proof": "uv run pytest tests/test_line_check.py -k \"offered_types\"",
+  "label": "C9 a type with no scopes is not offered"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "    for _ in range(2):\n        try:\n            out = llm.with_structured_output(LineAnswer)",
+  "new": "    for _ in range(3):\n        try:\n            out = llm.with_structured_output(LineAnswer)",
+  "proof": "uv run pytest tests/test_line_check.py -k \"retry_once or fails_twice\"",
+  "label": "C13 retried twice instead of once"
+ },
+ {
+  "file": "src/memhub_lite/schema.py",
+  "old": "return _SUBJECT_SEP.sub(\"-\", value.strip()).upper()",
+  "new": "return _SUBJECT_SEP.sub(\"-\", value.strip())",
+  "proof": "uv run pytest tests/test_line_check.py -k \"subjects_become_entities\"",
+  "label": "C4 subject id not upper-cased"
+ },
+ {
+  "file": "src/memhub_lite/extract.py",
+  "old": "if q and m.role == role and q in _norm(m.content):",
+  "new": "if q and m.role == role and quote in m.content:",
+  "proof": "uv run pytest tests/test_line_check.py -k \"said_by_user_becomes_memory\"",
+  "label": "finding 1: quote matched raw, not case- and spacing-folded"
+ }
+]

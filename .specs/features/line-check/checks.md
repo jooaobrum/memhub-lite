@@ -90,6 +90,6 @@ Proof: `uv run pytest tests/test_line_check.py -k "remember_context_setting"`
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** Verifier (independent sub-agent) at `6ef9e53`
+- **Dispatched:** Verifier (independent sub-agent) at `6ef9e53` - returned, 2 findings closed at `c59f495`
 - **Boundary:** C1-C15 closed at `6ef9e53` (`f5dd309` for the code)
 - **Abandoned:** normalising extracted entity ids inside `ground` was built here first and moved to F11's commit (it changes F5's C8 test expectation, which belongs with F11's claim)
