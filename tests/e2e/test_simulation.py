@@ -226,7 +226,7 @@ def test_scenario_3_a_week_later(sim, emb):
     merged = lead.get(m5)
     assert merged.version == 3 and merged.content == content(sim, "fix", FIX_5)  # content unchanged, no new review
     assert any(e.get("id") == msgs[0].id for e in merged.evidence)                # evidence gains ticket-902
-    assert machines(lead.get_all(status="candidate", types=["fix"])[0]) == ["P-102"]
+    assert machines(lead.history(m11)[-1]) == ["P-102"]
 
     tech42 = scope(sim, "tech-42", "app-ui")
     up = tech42.update(m9, {"content": "pumps line 2, laser alignment certified"})               # 6

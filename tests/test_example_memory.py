@@ -59,6 +59,20 @@ def test_entra_connection_uses_a_fresh_token(dsn):
     assert cred.scopes == [mod.PG_SCOPE, mod.PG_SCOPE] == ["https://ossrdbms-aad.database.windows.net/.default"] * 2
 
 
+def test_entra_connection_in_a_pool(dsn):
+    """Door 1 as the README uses it: `ConnectionPool(..., connection_class=entra_connection(credential))`."""
+    from psycopg_pool import ConnectionPool
+
+    mod = load()
+    conninfo, password = no_password(dsn)
+    cred = FakeCredential(password)
+    with ConnectionPool(conninfo, connection_class=mod.entra_connection(cred), min_size=2, open=True) as pool:
+        pool.wait()
+        with pool.connection() as a, pool.connection() as b:
+            assert (a.execute("SELECT 1").fetchone(), b.execute("SELECT 2").fetchone()) == ((1,), (2,))
+    assert len(cred.scopes) >= 2 and set(cred.scopes) == {mod.PG_SCOPE}
+
+
 def test_build_memory_on_entra_connection(dsn, llm, emb, cfg):
     mod = load()
     conninfo, password = no_password(dsn)
@@ -98,6 +112,15 @@ def test_build_agent_reads_memory(pool, llm, emb, cfg):
                        context={"plant": "plant-7", "user": "anna"})
     [page] = [m.content for m in out["messages"] if isinstance(m, ToolMessage)]
     assert "# Memory: P-101 (plant-7)" in page and "model: CR-32" in page
+    # the plant and the user come from each invoke's context: bob of plant-9 sees neither plant-7 nor anna
+    reads = [AIMessage(content="", tool_calls=[{"name": "read_file", "id": f"c-{i}", "args": {"file_path": p}}])
+             for i, p in enumerate(["/memories/team/plant-7/machine/P-101.md", "/memories/team/plant-9/README.md",
+                                    "/memories/user/bob/README.md"])]
+    agent = mod.build_agent(mem, Agent(steps=[*reads, AIMessage(content="done")]))
+    out = agent.invoke({"messages": [{"role": "user", "content": "hi"}]}, {"configurable": {"thread_id": "t2"}},
+                       context={"plant": "plant-9", "user": "bob"})
+    other, team, mine = [m.content for m in out["messages"] if isinstance(m, ToolMessage)]
+    assert "not found" in other and "# Memory (plant-9)" in team and "# Memory (bob)" in mine
 
 
 def test_size_budget():

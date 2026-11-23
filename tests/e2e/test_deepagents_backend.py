@@ -532,13 +532,72 @@ def test_s20_general(env):
     assert "ear protection" in general and "ear protection" not in p101 + p102
 
 
+# --- verifier findings: long pages, the graph's roles, grep / read options -------------------------------------
+
+
+def test_long_page_read_whole_and_written_back(env):
+    """read_file's default limit is 100 lines; a memory page is served whole, so writing it back loses nothing."""
+    for i in range(120):  # stored as they are (no reconcile): 120 distinct lines on one page
+        seed(env.memory, "note", {"content": f"note {i:03d} on P-101"}, [M("P-101")], scope="user")
+    path = f"{ME}/machine/P-101.md"
+    tools = run(env, "on P-101 the guard bolts are M12", call("read_file", file_path=path),
+                append(path, "Guard bolts are M12"), checks=[said("note", "on P-101 the guard bolts are M12")])
+    assert "note 119 on P-101" in tools[0]
+    assert re.fullmatch(r"Updated file \S+\nsaved #[0-9a-f]{8}: on P-101 the guard bolts are M12", tools[1].strip())
+    assert len(env.anna.get_all(types=["note"])) == 121
+
+
+def test_assistant_only_quote_from_the_graph_is_a_flag(env):
+    """The quote check reads the graph's AI messages as the assistant's: a line only the agent said is a flag."""
+    path = f"{ME}/general.md"
+    said_by_agent = AIMessage(content="The team uses Amex for travel.", tool_calls=[
+        {"name": "read_file", "args": {"file_path": path}, "id": "call-amex"}])
+    tools = run(env, "ok", said_by_agent, append(path, "The team uses Amex for travel"),
+                checks=[said("note", "The team uses Amex for travel")])
+    assert "flag: The team uses Amex for travel (no supporting quote)" in tools[1]
+
+
+def test_content_blocks_from_the_graph(env):
+    path = f"{ME}/machine/P-777.md"  # a new page: a whole write needs no stamp
+    blocks = [{"type": "text", "text": "I prefer the morning shift"}, {"type": "image_url", "image_url": "x"}]
+    env.memory.llm.queue[:] = [said("note", "I prefer the morning shift")]
+    agent = create_deep_agent(model=Agent(steps=[call("write_file", file_path=path, content="Prefers mornings\n"),
+                                                 AIMessage(content="done")]),
+                              backend=CompositeBackend(default=StateBackend(), routes={"/memories/": env.backend}))
+    out = agent.invoke({"messages": [HumanMessage(content=blocks)]}, {"configurable": {"thread_id": "blocks"}},
+                       context=CTX)
+    [res] = [m.content for m in out["messages"] if isinstance(m, ToolMessage)]
+    assert "saved #" in res and not env.memory.llm.queue
+
+
+def test_grep_path_and_read_offset(env):
+    machines_only, models_only, window = run(
+        env, "E47?", call("grep", pattern="E47", path=f"{TEAM}/machine"), call("grep", pattern="E47", path=f"{TEAM}/model"),
+        call("read_file", file_path=P101, offset=2, limit=1))
+    assert sorted(machines_only.split()) == [P101, P102]
+    assert "E47" not in models_only and P101 not in models_only
+    assert plain(window).splitlines()[0] == "model: CR-32 → model/CR-32.md"  # line 3 of the page
+    fixed = load_backend_module().MemhubBackend(env.memory, workspace_from="plant-7", user_from="anna")
+    assert len(fixed.grep("E47").matches) == 2 and len(fixed.grep("E47", max_count=1).matches) == 1
+
+
+def test_edit_reports_occurrences(env):
+    mod = load_backend_module()
+    fixed = mod.MemhubBackend(env.memory, workspace_from="plant-7", user_from="anna", messages_from=list)
+    res = fixed.edit("/team/plant-7/machine/P-101.md", "Machine fact", "Machine fact", replace_all=True)
+    assert res.error is None and res.occurrences == 1
+    res = fixed.edit("/team/plant-7/machine/P-101.md", "P-10", "P-10", replace_all=True)
+    assert res.occurrences > 1 and res.path.splitlines()[1:] == ["no change"]
+
+
 # --- the backend's own rules ------------------------------------------------------------------------------------
 
 
 def test_backend_folders_and_ids(env):
     mod = load_backend_module()
-    bad = mod.MemhubBackend(env.memory, workspace_from="plant-7", user_from="../bob")
-    assert "cannot name a folder" in bad.ls("/").error
+    for user in ("../bob", "anna/x"):
+        bad = mod.MemhubBackend(env.memory, workspace_from="plant-7", user_from=user)
+        assert "cannot name a folder" in bad.ls("/").error
     same = mod.MemhubBackend(env.memory, workspace_from="x", user_from="x", user_folder="f/{user_id}",
                              team_folder="f/{workspace_id}")
     assert "two different paths" in same.read("/f/x/README.md").error

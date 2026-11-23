@@ -204,7 +204,9 @@ class MemhubBackend(BackendProtocol):
         if limit == 0:
             return ReadResult(no_lines_requested=True)
         lines = text.splitlines()
-        window = lines[offset:offset + limit]
+        # a memory page is served whole from `offset`: a page cut at read_file's default 100 lines and written back
+        # whole would read as lines removed (write_page refuses a text that says it was read in part)
+        window = lines[offset:]
         if not window:
             return ReadResult(file_data=create_file_data(""))
         end = offset + len(window)
@@ -256,7 +258,7 @@ class MemhubBackend(BackendProtocol):
 
     # --- writes -----------------------------------------------------------------------------------------------
 
-    def _change(self, file_path: str, new_text: Callable[[str | None], str | EditResult], *, edit: bool,
+    def _change(self, file_path: str, new_text: Callable[[str | None], tuple[str, int] | EditResult], *, edit: bool,
                 cls: type) -> Any:
         try:
             ids, folder, personal, rest = self._resolve(file_path)
@@ -266,25 +268,26 @@ class MemhubBackend(BackendProtocol):
                 current = self.memory.render(rest, personal=personal, **ids).text
             except NotFound:
                 current = None  # a page for a new subject, or not a page at all: write_page decides
-            text = new_text(current)
-            if not isinstance(text, str):
-                return text
+            done = new_text(current)
+            if not isinstance(done, tuple):
+                return done
+            text, occurrences = done
             changes = self.memory.write_page(rest, text, personal=personal, edit=edit,
                                              messages=self.messages_from(), **ids)
         except ValidationError as exc:
             return cls(error=str(exc))
-        extra = {"occurrences": 1} if cls is _EditResult else {}
+        extra = {"occurrences": occurrences} if cls is _EditResult else {}
         return _reported(cls, file_path, [c.line for c in changes], **extra)
 
     def write(self, file_path: str, content: str) -> WriteResult:
-        return self._change(file_path, lambda _current: content, edit=False, cls=_WriteResult)
+        return self._change(file_path, lambda _current: (content, 1), edit=False, cls=_WriteResult)
 
     def edit(self, file_path: str, old_string: str, new_string: str, replace_all: bool = False) -> EditResult:
-        def apply(current: str | None) -> str | EditResult:
+        def apply(current: str | None) -> tuple[str, int] | EditResult:
             if current is None:
                 return EditResult(error=NOT_FOUND)
             done = perform_string_replacement(current, old_string, new_string, replace_all)
-            return EditResult(error=done) if isinstance(done, str) else done[0]
+            return EditResult(error=done) if isinstance(done, str) else (done[0], done[1])
 
         return self._change(file_path, apply, edit=True, cls=_EditResult)
 

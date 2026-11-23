@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from memhub_lite.errors import NotFound
+from memhub_lite.errors import NotFound, ValidationError
 from memhub_lite.schema import subject_id
 
 __all__ = ["Folder", "Op", "Page", "PageChange", "PageLine", "build_page", "diff", "parse_path"]
@@ -34,7 +34,9 @@ _PATH = re.compile(r"([^/]+)/([^/]+)\.md")
 STALE = "page changed since you read it: read it again"
 _ID_LINE = re.compile(r"^#([0-9a-f]{8,32})(?=\s|$)\s*(?:\[(\w+)\]\s*)?(.*?)\s*$")
 _DATE = re.compile(r"\s*\(\d{4}-\d{2}-\d{2}\)\s*$")
-_SUFFIX = re.compile(r"(cause|also|affects)\s+(.+)")
+_SUFFIX = re.compile(r"(cause|also|affects)\s+([A-Za-z0-9][\w.-]*(?:\s*,\s*[A-Za-z0-9][\w.-]*)*)")  # ids, no words
+_PARTIAL = re.compile(r"^@@ lines (\d+)-(\d+) of (\d+)")
+PARTIAL = "the page was read in part: read it whole, then write it"
 STAMP = re.compile(r"\bstamp ([0-9a-f]{12})\b")
 _GUTTER = re.compile(r"^\s*\d+(?:\.\d+)?\t")  # deepagents' read_file line-number gutter
 _WINDOW = re.compile(r"^@@ .* @@$")  # deepagents' `@@ lines 1-12 of 12 @@`
@@ -372,12 +374,15 @@ def diff(page: Page, written: str, subject: Subject | None, isolated: list[str])
     how-to-read text, the model link and units lines, the pending section and deepagents' read gutter are not memory.
 
     An id names one line: an id the page does not show, or one written on two lines, refuses every line holding it
-    and nothing happens to those memories. A line is removed only when both its id and its text are gone. A
-    `From model` line belongs to the model page: changing or removing it here is refused."""
+    and nothing happens to those memories; while such a line is written, no line is read as removed. A line is
+    removed only when both its id and its text are gone. A `From model` line belongs to the model page: changing or
+    removing it here is refused. A text read in part (deepagents' `@@ lines 1-100 of 132 @@`) is refused."""
     parsed: list[tuple[str | None, str]] = []
     section = None
     for raw in written.splitlines():
         line = _GUTTER.sub("", raw).strip()
+        if (part := _PARTIAL.match(line)) and (part.group(1) != "1" or part.group(2) != part.group(3)):
+            raise ValidationError(PARTIAL)  # lines past the window would read as removed
         if _WINDOW.match(line):
             continue
         if line.startswith("## "):
@@ -403,15 +408,18 @@ def diff(page: Page, written: str, subject: Subject | None, isolated: list[str])
             ops.append(Op("refused", reason=f"line #{line_id} id changed"))
             continue
         kept.add(line_id)
+        if norm(_DATE.sub("", body)) == norm(ln.text + ln.suffix):
+            continue  # unchanged, whatever its text holds
         if ln.home is not None:
-            if norm(_DATE.sub("", body)) != norm(ln.text + ln.suffix):
-                ops.append(Op("refused", line=ln, reason=f"#{ln.id} belongs to {ln.home}: edit it there"))
+            ops.append(Op("refused", line=ln, reason=f"#{ln.id} belongs to {ln.home}: edit it there"))
             continue
         written_subjects = line_subjects(subject, found, ln.row, isolated)
         if norm(unquote(text)) != norm(unquote(ln.text)):
             ops.append(Op("edit", text=unquote(text), line=ln, subjects=written_subjects))
         elif written_subjects != subjects(ln.row, isolated):
             ops.append(Op("subjects", line=ln, subjects=written_subjects))
+    if any(op.kind == "refused" and op.line is None for op in ops):
+        return ops  # a line with a changed id may be any of the page's lines: nothing is read as removed
     for ln in page.lines:
         if ln.id in kept or counts[ln.id] > 1 or norm(unquote(ln.text)) in texts:
             continue

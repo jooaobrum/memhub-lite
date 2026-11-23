@@ -189,6 +189,7 @@ def test_flag_when_nobody_said_it(wm, me, llm, answer, messages):
     out = append(me, "machine/P-101.md", "Team uses Amex for travel\n", messages=messages)
     assert lines(out) == ["flag: Team uses Amex for travel (no supporting quote)"]
     [flag] = [r for r in rows(wm) if r["status"] == "flag"]
+    assert out[0].memory_id == str(flag["memory_id"])
     assert (flag["type"], flag["content"], flag["entities"]) == ("safety", "Team uses Amex for travel", [M("P-101")])
     assert flag["evidence"] == [{"kind": "run", "id": "ticket-881"}]
     assert llm.invokes == (0 if answer is None else 1)
@@ -450,7 +451,7 @@ def test_model_lines_refused_on_machine_page(wm, me, llm):
     assert lines(out) == ["pending review: the impeller wears late on CR-32"]
 
 
-@pytest.mark.parametrize("change", ["invented", "duplicated"])
+@pytest.mark.parametrize("change", ["invented", "invented_and_edited", "duplicated", "duplicated_unchanged"])
 def test_id_changed_refused(wm, me, llm, change):
     mid = put(wm, "Pump runs hot", entities=[M("P-101")])
     put(wm, "Guard rattles", entities=[M("P-101")])
@@ -459,6 +460,12 @@ def test_id_changed_refused(wm, me, llm, change):
     if change == "invented":
         written = page.replace(f"#{sid(mid)}", "#deadbeef")
         expect = ["refused: line #deadbeef id changed"]
+    elif change == "invented_and_edited":  # the old line is gone by id and by text: still not a removal
+        written = page.replace(f"#{sid(mid)}", "#deadbeef").replace("Pump runs hot", "Pump runs very hot")
+        expect = ["refused: line #deadbeef id changed"]
+    elif change == "duplicated_unchanged":
+        written = page.replace(line, line + "\n" + line)
+        expect = [f"refused: line #{sid(mid)} id changed"] * 2
     else:
         written = page.replace(line, line + "\n" + line.replace("runs hot", "runs cold"))
         expect = [f"refused: line #{sid(mid)} id changed"] * 2
@@ -481,6 +488,16 @@ def test_page_chrome_is_no_change(wm, me, llm):
     gutter = "@@ lines 1-40 of 40 @@\n" + "\n".join(f"{n:6d}\t{ln}" for n, ln in enumerate(page.splitlines(), 1))
     assert lines(me.write_page("machine/P-101.md", gutter, messages=[])) == ["no change"]
     assert llm.invokes == 0
+
+
+@pytest.mark.parametrize("window", ["@@ lines 1-100 of 132 @@", "@@ lines 101-132 of 132 @@"])
+def test_partial_read_refused(wm, me, llm, window):
+    mid = put(wm, "Pump runs hot", entities=[M("P-101")])
+    page = me.render("machine/P-101.md").text
+    with pytest.raises(ValidationError, match="the page was read in part: read it whole, then write it"):
+        me.write_page("machine/P-101.md", window + "\n" + page.replace(line_of(page, "Pump runs hot"), ""),
+                      messages=[])
+    assert [r["status"] for r in rows(wm, mid)] == ["active"] and llm.invokes == 0
 
 
 def test_stale_whole_write(wm, me, llm):
@@ -533,6 +550,96 @@ def test_write_inputs(wm, me, pool):
     with pytest.raises(ValidationError):
         wm.write_page("general.md", "x", workspace_id="plant-a", user_id="tech-42")
     assert pool.checkouts == 0
+
+
+def test_suffix_words_inside_content(wm, me, llm):
+    """` · also <words>` inside a memory's own text is not a suffix: unchanged it is no change, and a new line holding
+    it names no subject."""
+    mid = put(wm, "Check seal · also replace gasket", entities=[M("P-101")])
+    page = me.render("machine/P-101.md").text
+    assert lines(me.write_page("machine/P-101.md", page, messages=[])) == ["no change"]
+    llm.queue.append(said("note", "check the seal · also the gasket"))
+    out = append(me, "machine/P-101.md", "Check the seal · also the gasket\n", messages=chat("check the seal · also the gasket"))
+    [row] = [r for r in rows(wm) if r["memory_id"] != uuid.UUID(mid)]
+    assert out[0].kind == "saved" and row["entities"] == [M("P-101")]
+
+
+def test_one_change_per_memory_per_write(wm, me, llm):
+    """An edit of a memory and a widen of the same memory in one write: the second is refused, nothing fails."""
+    mid = put(wm, "Coupling offset", entities=[M("P-101")])
+    page = me.render("machine/P-101.md").text
+    written = page.replace("Coupling offset (", "Coupling offset is bad (") + "The coupling is offset · also P-109\n"
+    llm.queue += [said("note", "the coupling offset is bad"), said("note", "coupling offset")]
+    out = me.write_page("machine/P-101.md", written, messages=chat("the coupling offset is bad", "coupling offset"))
+    assert lines(out) == [f"saved #{sid(mid)}: the coupling offset is bad",
+                          f"refused: #{sid(mid)} changes twice in one write: write one change, then the other"]
+    assert [(r["version"], r["status"]) for r in rows(wm, mid)] == [(1, "archived"), (2, "active")]
+
+
+def test_two_new_lines_one_memory(wm, me, llm):
+    """Two new lines checked to the same type and content make one memory; the second adds its subjects."""
+    put(wm, "Pump runs hot", entities=[M("P-101")])
+    llm.queue += [said("note", "the guard rattles"), said("note", "the guard rattles")]
+    out = append(me, "machine/P-101.md", "Guard rattles\nThe guard rattles a lot · also P-109\n",
+                 messages=chat("the guard rattles"))
+    [row] = [r for r in rows(wm) if r["content"] == "the guard rattles"]
+    assert lines(out) == [f"saved #{sid(str(row['memory_id']))}: the guard rattles",
+                          f"widened #{sid(str(row['memory_id']))}: also P-109"]
+    assert row["entities"] == [M("P-101"), M("P-109")]
+
+
+def test_same_new_line_twice(wm, me, llm):
+    """The same new line written twice is checked once and saved once."""
+    put(wm, "Pump runs hot", entities=[M("P-101")])
+    llm.queue.append(said("note", "it leaks"))
+    out = append(me, "machine/P-101.md", "It leaks\nit   LEAKS\n", messages=chat("it leaks"))
+    assert [c.kind for c in out] == ["saved"] and llm.invokes == 1
+    assert len([r for r in rows(wm) if r["content"] == "it leaks"]) == 1
+
+
+def test_new_line_repeating_a_memory_of_this_page(wm, me, llm):
+    """A new line whose checked content is a memory already on this subject (written differently) changes nothing."""
+    mid = put(wm, "the guard rattles", entities=[M("P-101")])
+    llm.queue.append(said("note", "the guard RATTLES"))
+    out = append(me, "machine/P-101.md", "Guard noise\n", messages=chat("the guard RATTLES"))
+    assert lines(out) == ["no change"] and [r["memory_id"] for r in rows(wm)] == [uuid.UUID(mid)]
+
+
+def test_edit_repeating_a_rejected_memory(wm, me, llm):
+    mid = put(wm, "Trips on E47", type="note", entities=[M("P-101")])
+    put(wm, "trips on E47 when cold", type="note", status="rejected", entities=[M("P-101")])
+    llm.queue.append(said("note", "trips on E47 when cold"))
+    out = edit(me, "machine/P-101.md", "Trips on E47", "Trips on E47 when cold", messages=chat("trips on E47 when cold"))
+    assert lines(out) == ["refused: a reviewer rejected this before"]
+    assert [(r["version"], r["status"]) for r in rows(wm, mid)] == [(1, "active")]
+
+
+def test_edit_and_suffix_in_one_line(wm, me, llm):
+    mid = put(wm, "Trips on E47", type="note", entities=[M("P-101")])
+    line = line_of(me.render("machine/P-101.md").text, "Trips on E47")
+    llm.queue.append(said("note", "trips on E47 and E48"))
+    out = edit(me, "machine/P-101.md", line, line.replace("Trips on E47 (", "Trips on E48 · also P-102 ("),
+               messages=chat("trips on E47 and E48"))
+    assert lines(out) == [f"saved #{sid(mid)}: trips on E47 and E48"]
+    assert subjects_of(rows(wm, mid)[-1]) == [("P-101", None), ("P-102", None)]
+
+
+def test_suffix_change_personal_needs_review(wm, me):
+    mid = put(wm, "qualified LV", type="qualification", scope="user", entities=[M("P-101")])
+    line = line_of(me.render("machine/P-101.md", personal=True).text, "qualified LV")
+    out = edit(me, "machine/P-101.md", line, line.replace(" (2026", " · also P-102 (2026"), personal=True,
+               personal_write=True, messages=[])
+    assert lines(out) == ["pending review: qualified LV (needs review)"]
+    assert rows(wm, mid)[-1]["status"] == "candidate"
+
+
+def test_new_line_on_a_cause_page(wm, me, llm):
+    """A new line on `machine/C-2.md` has C-2 as a plain subject (a cause only through `· cause`)."""
+    put(wm, "Coupling offset", entities=[M("P-101"), CAUSE("C-2")])
+    llm.queue.append(said("note", "C-2 is a flexible coupling"))
+    append(me, "machine/C-2.md", "Flexible coupling\n", messages=chat("C-2 is a flexible coupling"))
+    [row] = [r for r in rows(wm) if r["content"] == "C-2 is a flexible coupling"]
+    assert row["entities"] == [M("C-2")]
 
 
 # --- S6 one transaction, model calls ---------------------------------------------------------------------------

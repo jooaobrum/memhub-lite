@@ -775,6 +775,8 @@ class _PageWriter:
                 and (subject in pages.subjects(r, self.isolated) if subject else not pages.subjects(r, self.isolated))]
         self.known = ({pages.norm(pages.unquote(ln.text)) for ln in page.lines}  # what this page already says
                       | {pages.norm(r["content"]) for r in [*(ln.row for ln in page.lines), *here]})
+        self.touched: set[str] = set()  # memories this call already gives a new version (one change each)
+        self.fresh: dict[tuple[str, str], dict[str, Any]] = {}  # new rows of this call by (type, content)
 
     def plan(self, op: pages.Op) -> tuple[PageChange, list[Write]] | None:
         if op.kind == "refused":
@@ -782,6 +784,8 @@ class _PageWriter:
         if op.kind == "new":
             return self._new(op)
         assert op.line is not None
+        if self._twice(op.line.memory_id):
+            return self._refused(f"#{op.line.id} changes twice in one write: write one change, then the other"), []
         current = self._current(op.line)
         if current is None:
             return self._refused(pages.STALE), []
@@ -792,6 +796,14 @@ class _PageWriter:
         return self._remove(op, current)
 
     # --- helpers --------------------------------------------------------------------------------------------
+
+    def _twice(self, memory_id: Any) -> bool:
+        """True when this call already changes the memory; else it is marked as changed now."""
+        mid = str(memory_id)
+        if mid in self.touched:
+            return True
+        self.touched.add(mid)
+        return False
 
     @staticmethod
     def _refused(reason: str) -> PageChange:
@@ -876,6 +888,9 @@ class _PageWriter:
         if self.mem._rejected(self.ctx, spec.name, self.folder.scope, kept.checked, kept.entities, vector):
             return self._refused("a reviewer rejected this before"), []
         waits = self._waits(spec.name)
+        planned = self.fresh.get((spec.name, pages.norm(content)))
+        if planned is not None:  # an earlier line of this call makes the same memory: widen it, never a copy
+            return self._widen_fresh(planned, kept)
         widen = self._widen(spec.name, content, kept.entities, self._evidence(kept))
         if widen is not None:
             return widen if isinstance(widen, tuple) else None
@@ -885,9 +900,23 @@ class _PageWriter:
                    embedding=vector, entities=kept.entities, areas=[], evidence=self._evidence(kept),
                    observed_at=kept.observed_at, reviewed_by=None if waits else AUTO)
         mid = row["memory_id"]
+        self.fresh[(spec.name, pages.norm(content))] = row
         if waits:
             return self._pending(content, mid, self.folder.scope == "user"), [(row, [])]
         return PageChange("saved", f"saved #{uuid.UUID(mid).hex[:8]}: {content}", mid), [(row, [])]
+
+    def _widen_fresh(self, row: dict[str, Any], kept: extract.Kept) -> tuple[PageChange, list[Write]] | None:
+        """A second line of this call with a new row's type and content: its subjects join that row."""
+        have = {(e["type"], e["id"]) for e in row["entities"]}
+        added = [e for e in kept.entities if e["type"] in self.isolated and (e["type"], e["id"]) not in have]
+        if not added:
+            return None
+        row["entities"] = [*row["entities"], *added]
+        row["evidence"] = reconcile.merge_evidence(row["evidence"], self._evidence(kept))
+        names, short = ", ".join(e["id"] for e in added), uuid.UUID(row["memory_id"]).hex[:8]
+        if row["status"] == "candidate":
+            return self._pending(f"widen #{short} to {names}", row["memory_id"]), []
+        return PageChange("widened", f"widened #{short}: also {names}", row["memory_id"]), []
 
     def _widen(self, type_name: str, content: str, entities: list[dict[str, Any]],
                evidence: list[dict[str, Any]]) -> Any:
@@ -903,6 +932,9 @@ class _PageWriter:
             missing = [s for s in mine if s not in have]
             if not missing:
                 return False
+            short = uuid.UUID(str(r["memory_id"])).hex[:8]
+            if self._twice(r["memory_id"]):
+                return self._refused(f"#{short} changes twice in one write: write one change, then the other"), []
             current = self._current(pages.PageLine("", str(r["memory_id"]), "", "", "", dict(r)))
             if current is None:
                 return self._refused(pages.STALE), []
@@ -910,7 +942,6 @@ class _PageWriter:
             added = [e for e in entities if e["type"] in self.isolated
                      and (e["type"], e["id"]) in {(t, i) for t, i in missing}]
             names = ", ".join(i for _, i in missing)
-            short = uuid.UUID(str(r["memory_id"])).hex[:8]
             write = self._version(current, waits, entities=[*current["entities"], *added],
                                   evidence=reconcile.merge_evidence(current["evidence"], evidence))
             if waits:
@@ -954,7 +985,7 @@ class _PageWriter:
                               entities=self._entities(current["entities"], op.subjects))
         mid = str(current["memory_id"])
         if write[0]["status"] == "candidate":
-            return self._pending(current["content"], mid), [write]
+            return self._pending(current["content"], mid, self.folder.scope == "user"), [write]
         return PageChange("saved", f"saved #{self._short(op)}: {current['content']}", mid), [write]
 
     def _remove(self, op: pages.Op, current: dict[str, Any]) -> tuple[PageChange, list[Write]]:
