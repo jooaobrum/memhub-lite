@@ -1,6 +1,6 @@
 # R1: Slim `memory.py` (refactor, no behaviour change)
 
-**Status**: planned, not approved - user: "plan the refactor". Open questions are at the end.
+**Status**: approved and built - user: "yes it should" (question 1: keep the ids in every `Memory` signature) and "chose the best" (question 2: `pages.py`, see Decisions)
 
 ## Problem
 
@@ -33,6 +33,12 @@ every feature's `proofs.md` re-run unchanged. The only diffs allowed in `tests/`
 
 Expected: `memory.py` ~1,076 → ~600 lines, the package ~3,500 → ~3,330 (steps 1, 2, 4; step 3 only moves lines).
 
+**Actual** (`f0c7830`): `memory.py` 1,076 → 730 lines; `pages.py` 430 → 734; the package 3,484 → 3,458 (−26).
+Short of the estimate because question 1 kept the five id kwargs in every `Memory` signature (~80 lines that `**ids`
+would have saved), and the page writer moved rather than shrank. What did go: the 16 private twins, `ScopedMemory`'s
+forwarding layer, five hand-built n+1 rows (now `reconcile.successor`), four text-or-fields copies (`_fields`) and two
+key-change checks (`_same_key`).
+
 ## Order (each step its own commit, suite green between)
 
 1. Version helper (step 2): the riskiest. Its proofs are F4 / F6 / F7 / F12, whose mutations target exactly these
@@ -40,6 +46,9 @@ Expected: `memory.py` ~1,076 → ~600 lines, the package ~3,500 → ~3,330 (step
 2. One call path (step 1)
 3. Move `_PageWriter` (step 3)
 4. Small cuts (step 4); then `test_size_budget` tightened to the new size
+
+Deviation: built as one commit (`f0c7830`), the suite run after the whole change rather than between steps; the
+budget test was left at AD-041 (the package is 3,458 lines, still under its 3,500).
 
 ## Proof
 
@@ -52,7 +61,17 @@ Expected: `memory.py` ~1,076 → ~600 lines, the package ~3,500 → ~3,330 (step
 
 Behaviour changes, new features, other modules (`store.py` 420 lines is next in size, but is mostly SQL).
 
-## Open questions (need your call before step 2)
+## Decisions
+
+1. Public signatures: kept (`yes it should`); pinned by `tests/test_api_signatures.py` (every `Memory` call ends with
+   the five ids, keyword-only; every `ScopedMemory` call is the same signature without them). A before/after
+   `inspect.signature` diff of all 35 public methods showed no difference.
+2. Page writer: `pages.py` (`chose the best`). An 11th module needs AD-043's budget, which is another session's
+   uncommitted change; `pages.py` is where issue #12 put `write_page`, and it stays within AD-041 (3,458 ≤ 3,500
+   lines, 10 modules). `pages.py` reaches `Memory` only through the `ScopedMemory` it is given; it never imports
+   `memory.py`.
+
+## Questions asked before step 2
 
 1. **Public signatures.** Today `Memory.add(data, *, type=, …, workspace_id=, user_id=, run_id=, agent_id=, roles=)`
    lists the ids explicitly, so an IDE shows them. Should step 1 keep that (the plan as written: one-line bodies,
