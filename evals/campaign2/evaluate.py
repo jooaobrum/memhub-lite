@@ -36,10 +36,15 @@ def main() -> None:
     v = dataclasses.replace(store_v, top_k=av.top_k, answer_style=av.answer_style, models=av.models)
     label = a.label or a.answer
     std = {json.loads(l)["question"] for l in (out / "answers.jsonl").open()}
-    convs = [c for c in data.load("locomo", seed=man["seed"], adversarial=True) if c.id in set(man["conversations"])]
-    for c in convs:
-        adv = [q for q in c.questions if q.abstain][: a.adv]
-        c.questions = [q for q in c.questions if q.id in std] + adv
+    if man["dataset"] == "longmemeval":  # its unanswerable questions (`_abs`) are already among the run's questions
+        convs = [c for c in data.load("longmemeval", seed=man["seed"]) if c.id in set(man["conversations"])]
+        for c in convs:
+            c.questions = [q for q in c.questions if q.id in std]
+    else:
+        convs = [c for c in data.load("locomo", seed=man["seed"], adversarial=True) if c.id in set(man["conversations"])]
+        for c in convs:
+            adv = [q for q in c.questions if q.abstain][: a.adv]
+            c.questions = [q for q in c.questions if q.id in std] + adv
     stack = R.Stack(v, man["prefix"], harness.postgres(None), a.workers, man["salt"])
     try:
         with variant.applied(dataclasses.replace(v, extract_instructions=None, show_dates=False, plain_types=False,
@@ -64,10 +69,11 @@ def main() -> None:
     rec = lambda rs: round(100 * sum(1 for r in rs if r.get("recall@20") == 1.0)
                            / max(1, sum(1 for r in rs if r.get("recall@20") is not None)), 1)
     stdrows = [r for r in rows if not r["abstain"]]
+    absrows = [r for r in rows if r["abstain"]]
     res = {"run": out.name, "answer_variant": a.answer, "label": label, "n_std": len(stdrows),
            "accuracy": acc(stdrows), "recall@20": rec(stdrows), "coverage": round(100 * sum(r["coverage"] or 0 for r in stdrows) / max(len(stdrows), 1), 1),
            "by_category": {k: {"n": len(v_), "accuracy": acc(v_)} for k, v_ in sorted(by.items())},
-           "abstention_n": len(by["adversarial"]), "abstention": acc(by["adversarial"]),
+           "abstention_n": len(absrows), "abstention": acc(absrows),
            "declined_on_answerable": sum(r["grade"] == "declined" for r in stdrows),
            "ctx_tokens": round(sum(r["context_tokens"] for r in stdrows) / max(len(stdrows), 1), 1),
            "scope": {"hits_checked": checked, "cross_scope_hits": leaks, "other_user_hits": other_user}}

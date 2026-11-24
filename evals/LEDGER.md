@@ -58,3 +58,16 @@ Incumbent on dev2: accuracy 67.5 / 68.3, abstention 36.7 / 45.0, declined 15 / 1
 
 Scope isolation: 0 cross-scope and 0 other-user hits in all 20 evaluations. Note: the dev1 styles were chosen on dev1 and checked on dev2; dev2 was not looked at
 during design. Harness change outside the answer prompts: a 90 s HTTP timeout on the OpenAI clients (two runs stalled for over an hour; the cache keys do not change).
+| B1 | not stored (H2) | keeping status updates and short answers as facts recovers the dev "not stored" misses | `x1_status` ingested on dev2, salt 0, scored with `final` and `a5_person_list` | accuracy 66.7 (incumbent 67.5), abstention 30.0 (36.7), recall@20 84.2 (85.8); with a5: 65.0 / 78.3 (65.0 / 81.7); memories/session 21.4 (17.7, +21%) | reject: no gain, +21% memories |
+| B2 | preferences (H6) | a prefers/likes/dislikes form with the reason helps preference-style questions | `x2_pref` ingested on dev2, two salts | salt 0 accuracy 69.2 (67.5), recall@20 84.2 (85.8); salt 1 65.8 (68.3), recall@20 84.2 (88.3), ungrounded 7 (2). Mean -0.4 | reject: inside noise, recall lower |
+| C | confirm the answer-side candidate, once per set | `a5_person_list` on the unchanged extraction keeps its gain outside dev | `campaign2/evaluate.py` on the incumbent's stores of holdout2 (conv 9-10), the old held-out conv 3-5, and LongMemEval 60 | holdout2: accuracy 69.0 to 71.0, abstention 30.0 to 77.5 (n=40), declined 5 to 5; conv 3-5: 60.0 to 57.8, abstention 46.7 to 81.7 (n=60), declined 8 to 8; LongMemEval: 69.0 to 70.7, abstention n=2 so uninformative, declined 10 to 8; recall@20 unchanged (same stores); scope leaks 0 | **promote** `variants/final_c2.yaml` |
+
+## Campaign 2: final state
+Target met: abstention 36.7-45.0 to 81.7 (dev2), 30.0 to 77.5 (holdout2), 46.7 to 81.7 (conv 3-5), and 55.1 / 49.0 to 75.5 / 77.6 (dev1), against a target of 70.
+Gates: scope hits 0; accuracy change on categories 1-4 is -1.25 (dev2 mean), -1.5 (dev1 mean), +2.0 (holdout2), -2.2 (conv 3-5): all inside the incumbent's own salt-to-salt spread (5 points);
+answerable questions declined unchanged (13.5 against 13 on dev2, 5 against 5, 8 against 8); recall@20 unchanged by construction (the store and the search are the incumbent's).
+What the change is: the harness's answer prompt (`answer_style: adaptive_person`), not memhub. Memhub's extraction, reconcile and search are final.yaml's. A product that answers
+from memhub's hits needs the same two instructions in its own answer prompt: use a memory only if it is about the person asked, and list the matching memories before answering list and duration questions.
+Not tried: H5 (a profile memory written by the dream), which needs `src/`. Not solved: the dev1 cluster of stored-but-not-found questions (the first campaign), and the 4 inference questions.
+Cost: no write cost; answering uses the same 20 hits, about +90 output tokens per question for the list-first step.
+Next hypothesis: abstention is now 78-82 and the remaining wrong cases are questions that swap a detail rather than a person; a 'detail names must match' check, tested against the 13 declined answerable questions so it does not trade them back.
