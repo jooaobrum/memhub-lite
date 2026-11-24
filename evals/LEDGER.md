@@ -18,9 +18,9 @@ the same round. Expect 1-2 of the 7. The remaining four are inference and multi-
 synthesized memory (the dream, a curator) or a larger answerer context, outside the allowed levers. At n=100 one
 question is 1 point of recall, so rerun a candidate with `--salt 1` before a decision.
 
-## Next hypothesis (after round 5)
+## Next hypothesis (after round 6)
 The cluster is mostly inference and multi-hop (4 of 7), which extraction wording cannot reach. The write-side family has failed
 three times (l6, l7, l8), so switch families: (1) a read-side step the harness may take within top_k <= 20, such as answering from
-a re-ranked 20 chosen by the answerer's own model call, or (2) the `memory.md` lever, which no round has tried: declare entity types
-so search can be filtered to the subject a question names, narrowing, never widening, scope. Run it with two salts from the start;
-one salt cannot tell a 4-point change from noise at n=100.
+a re-ranked 20 chosen by the answerer's own model call, or (2) was the `memory.md` entity lever, now tried and rejected (round 6). What is left inside the allowed levers is little: the
+four inference and multi-hop questions need a synthesized memory, which is the dream or a bigger answerer context. Run any new
+candidate with two salts from the start; one salt cannot tell a 4-point change from noise at n=100.
