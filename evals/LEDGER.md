@@ -24,3 +24,20 @@ three times (l6, l7, l8), so switch families: (1) a read-side step the harness m
 a re-ranked 20 chosen by the answerer's own model call, or (2) was the `memory.md` entity lever, now tried and rejected (round 6). What is left inside the allowed levers is little: the
 four inference and multi-hop questions need a synthesized memory, which is the dream or a bigger answerer context. Run any new
 candidate with two salts from the start; one salt cannot tell a 4-point change from noise at n=100.
+
+## Hypothesis backlog (diagnosis only, no runs; incumbent `final`, dev store `ev_85b31cd181`)
+Buckets, dev n=100: correct 77, not stored 5, stored-not-in-top-20 4, declined 2, in top-20 but wrong 12. Held-out LoCoMo n=90: correct 54,
+not stored 1, stored-not-in-top-20 12 (8 open-domain), declined 3, wrong 20. LongMemEval n=60: not stored 8 (all single-session-assistant, by
+design), preference wrong 4 of 10. Memories: median 79 chars, 84% with no digit, 0% with a relative date left, 1 duplicate; 42-45% of
+turns are cited by no memory, and those turns are short (median 88-96 chars against 165-206 for cited ones).
+
+| # | Cluster | Evidence | Hypothesis | Lever (allowed?) | Predicted effect |
+|---|---|---|---|---|---|
+| H1 | Abstention: wrong-person questions answered (dev: 22 of 49 wrong; "Melanie's adoption" answered from Caroline's memories) | answers repeat the memory's content and ignore that it names another person | the answer prompt invites inference ("best inference", "decline only when none is relevant"); adding "the memories must be about the person asked about, else I don't know" lifts abstention without losing answerable questions | answerer prompt in harness: **not on the allowed list, needs approval** | abstention 55 to 70+, accuracy neutral; measure both |
+| H2 | Not stored: short reactions, status updates and bare answers ("The store's doing great!", "It's Shia Labeouf!", praise with advice) | 5 dev misses; evidence turns are short; the extraction rule keeps only "durable facts" and skips small talk | extraction drops status updates and answers whose meaning sits in the previous turn; keep a status or answer as a fact when it states how something is going or answers a question, with the question's subject in the sentence | extraction instructions (allowed). Rounds 2-4 touched context and failed on noise, so this one must be tested on two salts and on abstention | coverage +3-4, accuracy +2-3 if abstention holds |
+| H3 | Multi-hop/list questions answered partly ("what activities...": 7 of 12 wrong-in-top-20) | gold lists 3 items, the answer names 2; one date-difference answered 4.5 months for 6 | the answerer, not search, loses these; `reason` style fixed 2 multi-hop (7 to 5 wrong) but broke 3 temporal | answer_style per question category (harness, not on the allowed list) | multi-hop +8 on dev, temporal neutral if reasoning is limited to list and multi-hop questions |
+| H4 | Held-out stored-not-in-top-20 (12 of 90, open-domain 8) is 3x the dev cluster | dev has 4-7 such questions, so any dev gain is 1-2 questions | the campaign needs a larger cluster to see an effect: use LoCoMo conversations 6-10, untouched so far, as a second dev and a clean held-out | evaluation split (needs approval, since the held-out role changes) | detection power, not accuracy |
+| H5 | Open-domain "would X..." questions (dev q42, q69; held-out 8) | evidence is spread over several memories with no shared words | store a synthesized profile memory per person (interests, traits, plans) that the dream could write | the dream/curator is in `src/`: **outside the levers** | open-domain recall@20 +10 |
+| H6 | LongMemEval preference (4 of 10 wrong) | answers are right in substance, wrong against a preference rubric | extraction keeps stated preferences as "X prefers/dislikes Y because Z" | extraction instructions (allowed) | preference +2-3 of 10 |
+
+Protocol note: the incumbent alone scored 77 and 72 on two extraction salts, so a candidate needs two salts and a gain above that spread.
