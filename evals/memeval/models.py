@@ -134,4 +134,4 @@ def openai(chat: str, embed: str) -> tuple[Any, Any]:
     from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
     fixed = {} if chat.startswith(("gpt-5", "gpt-6", "o")) else {"temperature": 0}  # these reject `temperature`
-    return ChatOpenAI(model=chat, max_retries=6, **fixed), OpenAIEmbeddings(model=embed, max_retries=6)
+    return ChatOpenAI(model=chat, max_retries=6, timeout=90, **fixed), OpenAIEmbeddings(model=embed, max_retries=6, timeout=90)

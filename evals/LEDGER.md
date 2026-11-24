@@ -41,3 +41,20 @@ turns are cited by no memory, and those turns are short (median 88-96 chars agai
 | H6 | LongMemEval preference (4 of 10 wrong) | answers are right in substance, wrong against a preference rubric | extraction keeps stated preferences as "X prefers/dislikes Y because Z" | extraction instructions (allowed) | preference +2-3 of 10 |
 
 Protocol note: the incumbent alone scored 77 and 72 on two extraction salts, so a candidate needs two salts and a gain above that spread.
+
+# Campaign 2 (worktree `campaign-2`, branch `jooaobrum/campaign-2`)
+Contract and charter: `campaign2/`. Evaluator: `campaign2/evaluate.py` (reads a stored run; asks the run's questions plus 20-25 unanswerable
+ones per conversation). Splits: dev1 (conv 1-2, stores kept), dev2 (conv 6-8, 120 questions + 60 unanswerable, 2 salts), holdout2 (conv 9-10, untouched).
+Incumbent on dev2: accuracy 67.5 / 68.3, abstention 36.7 / 45.0, declined 15 / 11, recall@20 85.8 / 88.3. On dev1: 77.0 / 72.0, 55.1 / 49.0.
+
+| Round | Cluster | Hypothesis | Change | Result (salt 0 / salt 1) | Decision |
+|---|---|---|---|---|---|
+| A1 | abstention (H1) | a decline rule on person and premise fixes wrong-person answers | `a1_grounded`: use memories only about the person asked, do not supply an assumed detail | dev1 accuracy 66 / 64, abstention 91.8 / 89.8, answerable declined 13 / 15 | reject: over-declines (accuracy -8 to -11) |
+| A2 | list and duration answers (H3) | list matching memories first, answer at once otherwise | `a2_adaptive` | dev1 accuracy 78 / 76 (incumbent 77 / 72), abstention 51 / 57; dev2 67.5 / 71.7 (67.5 / 68.3), abstention 41.7 / 46.7 | pass, small gain (+2.5 dev1, +1.7 dev2), kept as a component |
+| A3 | both | the two prompts together | `a3_both` | dev1 accuracy 72 / 65, abstention 89.8 / 85.7 | reject: inherits a1's over-declining |
+| A4 | abstention, narrower | the damage came from the premise clause; keep only the person check | `a4_person` | dev1 72 / 71, abstention 83.7 / 73.5; dev2 65.0 / 65.8, abstention 75.0 / 80.0 | reject: accuracy -2.5 on dev2 mean |
+| A5 | abstention + lists | person check plus list-first, inference kept | `a5_person_list` | dev1 79 / 67, abstention 75.5 / 77.6, declined 6 / 6; dev2 65.0 / 68.3, abstention 81.7 / 81.7, declined 14 / 13 | **pass every gate**; dev2 mean accuracy -1.25, abstention +40.9; answer-side candidate |
+| A6 | abstention, stronger | add a premise rule that keeps would/likely questions inferable | `a6_premise` | dev1 74 / 70, abstention 87.8 / 89.8; dev2 65.8 / 66.7, abstention 88.3 / 91.7, declined 20 / 19 | reject: declined +6.5 over the incumbent on dev2 (gate +3) |
+
+Scope isolation: 0 cross-scope and 0 other-user hits in all 20 evaluations. Note: the dev1 styles were chosen on dev1 and checked on dev2; dev2 was not looked at
+during design. Harness change outside the answer prompts: a 90 s HTTP timeout on the OpenAI clients (two runs stalled for over an hour; the cache keys do not change).

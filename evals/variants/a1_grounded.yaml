@@ -1,0 +1,5 @@
+name: a1_grounded
+notes: "A1 (answerer) - H1: answer only from memories about the person asked; decline a question that assumes what the memories do not state."
+answer_style: grounded
+top_k: 20
+models: {chat: gpt-6-luna}

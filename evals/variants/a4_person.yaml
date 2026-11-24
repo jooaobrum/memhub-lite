@@ -1,0 +1,5 @@
+name: a4_person
+notes: "A4 (answerer) - H1 narrowed: use only memories about the person the question names."
+answer_style: person
+top_k: 20
+models: {chat: gpt-6-luna}
