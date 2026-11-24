@@ -3,6 +3,106 @@
 Reviewed, typed, versioned memory on your app's own Postgres connection and LangChain models. Three runtime
 dependencies (`pydantic`, `psycopg`, `pyyaml`); the models are always yours, passed in.
 
+## Getting started (plug and play)
+
+Everything below is in `examples/quickstart/` and was run end to end: Postgres in Docker, OpenAI models, one script.
+
+**You need:** Docker, [uv](https://docs.astral.sh/uv/), and an OpenAI API key.
+
+```bash
+uv sync                                                              # 1. install
+cp examples/quickstart/.env.example examples/quickstart/.env         # 2. then edit .env: put your OPENAI_API_KEY
+docker compose -f examples/quickstart/docker-compose.yml up -d       # 3. Postgres + pgvector on localhost:5440
+uv run python examples/quickstart/run.py                             # 4. add, extract from a chat, search
+```
+
+Step 4 prints the memories it saved (`ADD` events), the search hit, and everything stored. The tables are created on
+first use. Re-running adds nothing twice for the same chat (`thread_id`).
+
+### The four pieces and where each is configured
+
+| Piece | File | What you set |
+| --- | --- | --- |
+| Secrets and connection | `.env` | `OPENAI_API_KEY`, `DATABASE_URL`. Read by `run.py`, never by memhub-lite. |
+| Database | `docker-compose.yml` (or your own Postgres 13+ with pgvector) | `CREATE EXTENSION vector` must be allowed. |
+| What to remember **and the prompt** | `memory.md` | The YAML front matter declares the memory *types*; the text under it is the extraction prompt. |
+| Behaviour | `memhub.yaml` | `embedding_dim`, `review`, `table_prefix`, search and dream tuning. All optional. |
+
+The models and the connection are passed in code (see `run.py`): memhub-lite never creates them.
+
+**`memhub.yaml`** (the defaults you will touch):
+
+```yaml
+memory: ./memory.md        # path to the file below
+embedding_dim: 1536        # MUST equal your embedder (text-embedding-3-small = 1536, -large = 3072); fixed once tables exist
+table_prefix: memhub       # tables are memhub_*; change to share a database
+review: none               # none = save at once | workspace = team memories wait for a reviewer | all
+search: {min_similarity: 0.3, hybrid: true}
+```
+
+Any key can also come from the environment (`MEMHUB_REVIEW=none`, `MEMHUB_DREAM__EVERY=12h`: `MEMHUB_` + key path joined
+by `__`) or from `Memory(config={...})`. Later wins: defaults < `memhub.yaml` < env < code. A misspelled key is refused with the
+layer it came from. All keys: `src/memhub_lite/config.py`.
+
+**`memory.md`** (the prompt lives here, not in `memhub.yaml`):
+
+```markdown
+---
+types:
+  fact: "{content}"          # keep `fact`: a plain add("text") is stored as this type
+  preference: "{content}"
+---
+You keep memory for an assistant that talks to one person over many sessions.
+Keep as `fact`: durable things the user says about themselves, their work, plans and decisions.
+Keep as `preference`: how they like things done.
+Never keep: greetings, small talk, questions, guesses, or things only the assistant said.
+```
+
+The text under `---` is your extraction prompt: edit it to change *what* gets kept. memhub adds its own output-format
+instructions and the list of your types, so you only describe your domain. Add types, machines/entities, keyed slots and
+per-type review in [memory.md reference](#memorymd-reference) (a full one: `examples/maintenance/memory.md`).
+
+### Use it in your own app
+
+Copy the body of `main()` in `examples/quickstart/run.py`:
+
+```python
+db = psycopg.connect(DATABASE_URL, autocommit=True)      # or a psycopg_pool.ConnectionPool
+mem = Memory(db=db, llm=ChatOpenAI(model="gpt-4.1-mini"),
+             embedder=OpenAIEmbeddings(model="text-embedding-3-small"), config="memhub.yaml")
+m = mem.scope(workspace_id=team, user_id=user, run_id=session)   # who is calling; all three are required
+
+m.add("plain text")                                  # stored as written
+m.add(chat_messages, infer=True, thread_id=session)  # the model extracts what to keep
+hits = m.search("question")                          # before answering: put hit.content in your prompt
+```
+
+Typical loop in a chat app: `search` before each answer, `add(..., infer=True)` after the conversation (or each turn).
+`workspace_id` is the team/tenant, `user_id` the person, `run_id` the session or job.
+
+Using Azure OpenAI instead? Swap in `AzureChatOpenAI` / `AzureOpenAIEmbeddings` (see [Azure recipe](#azure-recipe)).
+Postgres elsewhere? Change `DATABASE_URL`. A different embedding size? Change `embedding_dim` *before* the first run.
+
+### Where next
+
+| I want to... | Read |
+| --- | --- |
+| A reviewer to approve memories | set `review: workspace`, then the review block under [Quickstart](#quickstart) and `examples/maintenance/review.py` |
+| Machines / customers as subjects with their own pages | `entities:` in [memory.md reference](#memorymd-reference) |
+| A deepagents agent with a `/memories/` folder | [Pages and the deepagents backend](#pages-and-the-deepagents-backend) |
+| Scheduled tidy-up | Dream, at the end |
+| Run the test suite | [Tests](#tests) |
+
+### If something fails
+
+- `ConfigError ... unknown setting X in <layer>`: a misspelled key in that layer.
+- `extension "vector" is not available`: the database has no pgvector; use the compose file.
+- Vector dimension error: `embedding_dim` does not match the embedder. Fix it and drop the `memhub_*` tables.
+- `port is already allocated`: change `5440` in `docker-compose.yml` and `DATABASE_URL`.
+- Nothing saved from `infer=True`: read `WriteResult.dropped` (guess, assistant-only, duplicate) and check whether the
+  type needs review (`queue()`).
+- Start over: `docker compose -f examples/quickstart/docker-compose.yml down -v`.
+
 ## Quickstart
 
 ```python
