@@ -1,0 +1,10 @@
+# Behaviour settings. Every key is optional; this file shows the defaults you are most likely to change.
+# Read automatically from the working directory (or pass config="path/to/memhub.yaml").
+# Never put keys or connection strings here: they are refused.
+memory: ./memory.md        # what may be remembered + the extraction prompt (see memory.md)
+embedding_dim: 1536        # MUST equal your embedding model's size (text-embedding-3-small = 1536, -large = 3072)
+table_prefix: memhub       # tables are memhub_*; change it to share one database between apps
+review: none               # none | workspace | all. "none" saves at once: simplest to start; use "workspace" for a reviewer flow
+search:
+  min_similarity: 0.3      # lower = more (looser) hits
+  hybrid: true             # vector + keyword search

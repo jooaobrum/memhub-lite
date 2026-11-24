@@ -1,0 +1,13 @@
+# Postgres with pgvector, for local use.   docker compose up -d
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: memhub
+      POSTGRES_DB: memhub
+    ports:
+      - "5440:5432"          # off the default port so it does not clash with a Postgres you already run
+    volumes:
+      - memhub-data:/var/lib/postgresql/data
+volumes:
+  memhub-data:
