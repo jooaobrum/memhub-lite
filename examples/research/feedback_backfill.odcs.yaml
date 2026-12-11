@@ -3,7 +3,7 @@ kind: DataContract
 id: memhub_feedback_backfill
 name: memhub_feedback_backfill
 version: 0.1.0
-status: draft                     # active once the plan is approved
+status: active
 description:
   purpose: >
     The memories examples/research/backfill_feedback.py writes from rated MLflow traces. memhub-lite owns the
@@ -90,7 +90,7 @@ schema:
         logicalType: string
         physicalType: text
         required: true
-        description: the session's user (mlflow.trace.user), else "unknown"
+        description: the session's user (mlflow.trace.user); a trace without one is skipped
         classification: restricted
       - name: run_id
         logicalType: string

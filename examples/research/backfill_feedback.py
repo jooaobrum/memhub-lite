@@ -56,15 +56,15 @@ def _when(ms: int | None) -> str | None:
 
 
 def sessions(client: Any, experiment_name: str) -> dict[str, list[Any]]:
-    """The experiment's traces, oldest first, grouped by session (as in backfill_mlflow.py)."""
+    """The experiment's traces, oldest first, grouped by session (as in backfill_mlflow.py); traces with no
+    session tag are kept under "" so they can be reported."""
     exp = client.get_experiment_by_name(experiment_name)
     out: dict[str, list[Any]] = defaultdict(list)
     token = None
     while True:
         page = client.search_traces(locations=[exp.experiment_id], order_by=["timestamp_ms ASC"], page_token=token)
         for t in page:
-            if session := _tags(t).get(SESSION):
-                out[session].append(t)
+            out[_tags(t).get(SESSION) or ""].append(t)
         token = page.token
         if not token:
             return dict(out)
@@ -107,7 +107,7 @@ def ratings(trace: Any, note_key: str | None = None) -> tuple[list[dict[str, Any
             continue
         kept.append({"id": a.assessment_id, "score": s, "verdict": VERDICTS[s], "note": note_of(a, note_key),
                      "time": _when(getattr(a, "create_time_ms", None))})
-    return kept, left
+    return sorted(kept, key=lambda r: r["time"] or ""), left  # oldest first: a later note is a new message
 
 
 def redact(text: str) -> str:
@@ -166,8 +166,8 @@ def run(mem: Any, client: Any, experiment_name: str, *, workspace_id: str = "res
     for session, traces in sessions(client, experiment_name).items():
         for t in traces:
             trace_id, user = t.info.trace_id, _tags(t).get(USER)
-            if not user:
-                out[trace_id] = {"skipped": "no user"}
+            if not session or not user:
+                out[trace_id] = {"skipped": "no session" if not session else "no user"}
                 continue
             kept: list[dict[str, Any]] = []
             verdict = "all"

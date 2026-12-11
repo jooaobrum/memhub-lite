@@ -380,3 +380,26 @@ def test_playbook_rule_catches(mem, llm, dsn, prefix):
     llm.queue.append(answer(cand("research_playbook", playbook, "q1")))
     bf.run(mem, c, "exp")
     assert t and contract_counts(dsn, prefix)["feedback_backfill.playbook_has_pass"] == 1
+
+
+# --- fix pass (review.md F1, F2) --------------------------------------------------------------------------------
+
+def test_no_session_is_reported(mem, llm):
+    """F1: a rated trace without a session tag is reported, with feedback on and off."""
+    c = FakeMlflow()
+    c.trace("t1", None, "ana", "q1", rates=[rating("a1", 1, "use sales.orders_v2")])
+    for feedback in (True, False):
+        assert bf.run(mem, c, "exp", feedback=feedback) == {"t1": {"skipped": "no session"}}
+    assert llm.invokes == 0
+
+
+def test_later_note_listed_first_is_read(mem, llm):
+    """F2: a note created later is sent after the earlier one, whatever order MLflow lists them in."""
+    c = FakeMlflow()
+    t = c.trace("t1", "s1", "ana", "q1", rates=[rating("a1", 1, "use sales.orders_v2", minutes=1)])
+    llm.queue.append(NONE)
+    bf.run(mem, c, "exp")
+    t.info.assessments = [rating("a2", 1, "always show totals in BRL", minutes=60), t.info.assessments[0]]
+    llm.queue.append(answer(cand("preference", {"content": "totals in BRL"}, "always show totals in BRL")))
+    out = bf.run(mem, c, "exp")["t1"]
+    assert llm.invokes == 2 and [(e.type, e.event) for e in out["events"]] == [("preference", "ADD")]
