@@ -1,6 +1,6 @@
 # Proof - feedback-backfill
 
-Run: 2026-12-11 - dev target: local Postgres 16 + pgvector 0.6.0 (`MEMHUB_TEST_DSN`, test prefixes), fake models - commit 40dba5f
+Run: 2026-12-11 - dev target: local Postgres 16 + pgvector 0.6.0 (`MEMHUB_TEST_DSN`, test prefixes), fake models - commit 2f7336a (after the fix pass)
 
 ## Contract checks
 
@@ -52,7 +52,9 @@ tests/test_feedback_backfill.py::test_rerun_writes_nothing PASSED
 tests/test_feedback_backfill.py::test_summary PASSED
 tests/test_feedback_backfill.py::test_contract PASSED
 tests/test_feedback_backfill.py::test_playbook_rule_catches PASSED
-============================== 36 passed in 0.51s ==============================
+tests/test_feedback_backfill.py::test_no_session_is_reported PASSED
+tests/test_feedback_backfill.py::test_later_note_listed_first_is_read PASSED
+============================== 38 passed in 0.61s ==============================
 ```
 
 ## Whole repository
@@ -61,7 +63,7 @@ tests/test_feedback_backfill.py::test_playbook_rule_catches PASSED
 $ uv run ruff check .
 All checks passed!
 $ uv run pytest -q
-662 passed, 3 skipped in 24.37s
+664 passed, 3 skipped in 25.81s
 $ wc -l src/memhub_lite/*.py | tail -1   # size budget AD-050: unchanged
   4190 total
 ```
@@ -69,5 +71,5 @@ $ wc -l src/memhub_lite/*.py | tail -1   # size budget AD-050: unchanged
 ## Notes
 
 - No existing table changes shape and no `src/` line changed, so there is no diff against a current version.
-- Before this run, 3 tests in `tests/test_example_memory.py` failed on `main` too when the test DSN has no password (`KeyError: 'password'`); with a password in the DSN they pass. Not caused by this change.
+- 3 tests in `tests/test_example_memory.py` fail on `main` too when the test DSN has no password (`KeyError: 'password'`); the DSN above has one and they pass. Not caused by this change.
 - Not run: a real backfill against MLflow and Azure OpenAI (no access from here; needs the go-ahead and the note key).

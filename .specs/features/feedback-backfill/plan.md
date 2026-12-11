@@ -2,9 +2,9 @@
 
 **Approved**: 2026-12-11 - user: "Aprovado"
 **Settled mid-build:** the note key was not given at approval: `run(..., note_key=None)` / `--note-key`; without it the note is the assessment's `rationale`, else the only text value in its metadata (decided by the builder, the open question stays for the real run)
-**Proof:** at 40dba5f (proof.md)
+**Proof:** at 2f7336a (proof.md, refreshed after the fix pass)
 **Review:** sent at 645420f
-**Fix pass:** <not yet>
+**Fix pass:** done - review F1 (traces without a session tag are reported as skipped) and F2 (ratings sorted by time, so a later note is read); contract set to active and its user_id text corrected. The review's notes are not fixed: see the report
 **Break the plan:** round 1 - critical: 3, high: 4. Kept: C1 (the answer is never sent; SQL literals are masked), C2 (key-aware redaction; contract regex tested on Postgres: 10 of 10 secret forms caught, 0 of 5 clean texts), H1 (a failed trace's watermark is cleared so it is retried), H3 upgrade case (the verdict is part of the thread id). Dropped on purpose for simplicity (user, 2026-12-11: "Não complexifica, faz o mais simples"): C3/H2's second `Memory` (a team playbook still needs a lead's approval, and the contract rule counts only playbooks with no pass rating); H3's per-rater latest rating (Q3's worst valid rating stays); H4 (the user tag is used as given, see Assumptions)
 
 ## Problem
