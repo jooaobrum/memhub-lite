@@ -1,0 +1,143 @@
+apiVersion: v3.1.0
+kind: DataContract
+id: memhub_feedback_backfill
+name: memhub_feedback_backfill
+version: 0.1.0
+status: draft                     # active once the plan is approved
+description:
+  purpose: >
+    The memories examples/research/backfill_feedback.py writes from rated MLflow traces. memhub-lite owns the
+    table and its shape; this contract covers only the rows the backfill writes (evidence holds an
+    `mlflow_assessment`) and the `{p}_runs` threads it opens. Checks are pytest functions named by rule id,
+    run on the dev Postgres (tests/test_feedback_backfill.py).
+servers:
+  - server: dev
+    type: postgres
+    host: localhost               # $MEMHUB_TEST_DSN or the tests/pg.py container
+    database: postgres
+    schema: public
+schema:
+  - name: memory
+    physicalName: "{p}_memory"    # {p} = table_prefix; the test prefix on dev
+    dataGranularityDescription: >
+      one row per version of a memory (memory_id, version); the backfill's rows are those whose evidence
+      holds at least one {"kind": "mlflow_assessment"} entry
+    quality:
+      - id: feedback_backfill.cites_trace_and_rating
+        description: every backfilled version cites at least one trace and one rating of that trace
+        type: sql
+        query: |
+          SELECT count(*) FROM {object} m
+          WHERE m.evidence @> '[{"kind": "mlflow_assessment"}]'
+            AND NOT m.evidence @> '[{"kind": "mlflow_trace"}]'
+        mustBe: 0
+      - id: feedback_backfill.playbook_only_from_pass
+        description: a research_playbook cites no rating other than pass (partial and fail traces have no such type)
+        type: sql
+        query: |
+          SELECT count(*) FROM {object} m, jsonb_array_elements(m.evidence) e
+          WHERE m.type = 'research_playbook'
+            AND e->>'kind' = 'mlflow_assessment' AND e->>'value' <> 'pass'
+        mustBe: 0
+      - id: feedback_backfill.team_knowledge_reviewed
+        description: definition, research_playbook and dead_end are team memories, active only after a person approved
+        type: sql
+        query: |
+          SELECT count(*) FROM {object}
+          WHERE type IN ('definition', 'research_playbook', 'dead_end')
+            AND (scope <> 'workspace' OR (status = 'active' AND (reviewed_by IS NULL OR reviewed_by = 'auto')))
+        mustBe: 0
+      - id: feedback_backfill.no_secrets
+        description: >
+          no content, payload or evidence holds an email, a Bearer/Basic value, a secret-named key with a value
+          (key=v, key: v, "key": "v", also JSON-escaped in evidence), an sk- key, a user:password@ URL or a
+          signed-URL query; values already replaced by [redacted] pass
+        type: sql
+        query: |
+          SELECT count(*) FROM {object}
+          WHERE regexp_replace(content || ' ' || payload::text || ' ' || evidence::text, '\[redacted\]', '', 'g')
+            ~* '([a-z0-9._%+-]+@[a-z0-9-]+\.[a-z0-9.-]*[a-z]{2,}|(bearer|basic)\s+[a-z0-9._~+/=-]{8,}|(api[_-]?key|token|secret|password|passwd|credential|cookie|authorization|sig|signature)\\?"?\s*[=:]\s*\\?"?[a-z0-9._~+/=-]{6,}|sk-[a-z0-9]{16,}|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@)'
+        mustBe: 0
+    properties:
+      - name: memory_id
+        logicalType: string
+        physicalType: uuid
+        required: true
+        primaryKey: true
+      - name: version
+        logicalType: integer
+        physicalType: int
+        required: true
+        primaryKey: true
+      - name: type
+        logicalType: string
+        physicalType: text
+        required: true
+        quality:
+          - id: feedback_backfill.type_valid
+            metric: invalidValues
+            arguments:
+              validValues: [fact, preference, definition, research_playbook, dead_end]
+            mustBe: 0
+      - name: scope
+        logicalType: string
+        physicalType: text
+        required: true
+      - name: user_id
+        logicalType: string
+        physicalType: text
+        required: true
+        description: the session's user (mlflow.trace.user), else "unknown"
+        classification: restricted
+      - name: run_id
+        logicalType: string
+        physicalType: text
+        required: true
+        description: the MLflow session id
+      - name: evidence
+        logicalType: array
+        physicalType: jsonb
+        required: true
+        description: >
+          {"kind": "mlflow_trace", "id": trace_id} and, per rating counted, {"kind": "mlflow_assessment",
+          "id": assessment_id, "value": "pass" | "partial" | "fail", "score": 1 | 0.5 | 0} (the rating's number
+          1 / 0.5 / 0 mapped to its verdict), plus the message quotes memhub adds
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: timestamptz
+        required: true
+        description: newest quoted message time (trace request time; a note's time is its rating's time)
+  - name: runs
+    physicalName: "{p}_runs"
+    dataGranularityDescription: one row per (workspace_id, thread_id); the backfill's threads are "<session>/<trace_id>/<verdict>"
+    quality:
+      - id: feedback_backfill.rated_trace_read
+        description: >
+          every trace with a counted user_feedback rating and a user has a thread row "<session>/<trace>/<verdict>"
+          after a run (checked in the test against the fake MLflow client's rated traces; no SQL can see MLflow)
+        type: custom
+        engine: pytest
+        implementation: tests/test_feedback_backfill.py::test_one_rated_trace
+      - id: feedback_backfill.no_failed_left
+        description: >
+          a trace whose extraction failed has no thread row after the run (so the next run reads it again), and
+          a later run with a working model writes its memories
+        type: custom
+        engine: pytest
+        implementation: tests/test_feedback_backfill.py::test_failed_trace_retried
+      - id: feedback_backfill.rerun_writes_nothing
+        description: a second run over the same traces and ratings adds no memory version and calls no model
+        type: custom
+        engine: pytest
+        implementation: tests/test_feedback_backfill.py::test_rerun_writes_nothing
+    properties:
+      - name: workspace_id
+        logicalType: string
+        physicalType: text
+        required: true
+        primaryKey: true
+      - name: thread_id
+        logicalType: string
+        physicalType: text
+        required: true
+        primaryKey: true
