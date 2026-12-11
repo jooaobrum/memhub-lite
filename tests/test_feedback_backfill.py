@@ -202,3 +202,74 @@ def test_memory_md(mem, llm):
     assert {(e.type, e.scope, e.status) for e in out["events"]} == {
         ("research_playbook", "workspace", "candidate"), ("definition", "workspace", "candidate"),
         ("dead_end", "workspace", "candidate"), ("fact", "user", "active")}
+
+
+# --- S2: nothing secret or data-like reaches a message (Must never) --------------------------------------------
+
+CONTRACT = ROOT / "examples" / "research" / "feedback_backfill.odcs.yaml"
+
+
+def contract_counts(dsn, prefix) -> dict[str, int]:
+    """Every SQL rule of the contract run on the prefix's memory table: rule id -> count (0 = passes)."""
+    import yaml
+    doc = yaml.safe_load(CONTRACT.read_text())
+    out = {}
+    with psycopg.connect(dsn) as conn:
+        for table in doc["schema"]:
+            rules = list(table.get("quality", []))
+            for prop in table.get("properties", []):
+                rules += [dict(r, column=prop["name"]) for r in prop.get("quality", [])]
+            for r in rules:
+                obj = f"{prefix}_{table['name']}"
+                if r.get("type") == "sql":
+                    out[r["id"]] = conn.execute(r["query"].replace("{object}", obj)).fetchone()[0]
+                elif r.get("metric") == "invalidValues":
+                    out[r["id"]] = conn.execute(
+                        f"SELECT count(*) FROM {obj} WHERE evidence @> '[{{\"kind\": \"mlflow_trace\"}}]' "
+                        f"AND NOT ({r['column']} = ANY(%s))", (r["arguments"]["validValues"],)).fetchone()[0]
+    return out
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("mail ana@corp.com now", "mail [redacted] now"),
+    ("Authorization: Bearer abc.def.ghi12", "Authorization: Bearer [redacted]"),
+    ('{"password": "hunter2xx"}', '{"password": "[redacted]"}'),
+    ("token=abc123456&x=1", "token=[redacted]&x=1"),
+    ("https://x/y?sig=abcd1234&se=1", "https://x/y?sig=[redacted]&se=1"),
+    ("postgresql://u:pw@h/db", "postgresql://[redacted]@h/db"),
+    ("key sk-abcdefghijklmnop1234", "key [redacted]"),
+    ("Authorization: Basic dXNlcjpwdw==", "Authorization: Basic [redacted]"),
+    ("use sales.orders_v2 for revenue", "use sales.orders_v2 for revenue"),
+])
+def test_redact(text, expected):
+    assert bf.redact(text) == expected
+
+
+def test_mask():
+    inputs = {"sql": SQL, "api_key": "XYZ123456", "headers": {"Authorization": "Basic dXNlcjpwdw=="},
+              "dsn": "postgresql://u:pw@h/db", "q": "it's 2025 revenue", "limit": 10}
+    assert bf.mask(inputs) == {
+        "sql": "SELECT region, sum(amount) FROM sales.orders_v2 WHERE customer = '?' AND amount > ? GROUP BY 1",
+        "api_key": "[redacted]", "headers": {"Authorization": "[redacted]"}, "dsn": "[redacted]",
+        "q": "it's 2025 revenue", "limit": 10}
+    long = span("run_sql", {"sql": "SELECT " + "x, " * 3000})
+    assert len(bf.tool_steps(SimpleNamespace(data=SimpleNamespace(spans=[long])))[0]) <= len("run_sql (ok) ") + 2000
+
+
+def test_never_sent(mem, llm, dsn, prefix):
+    """Outputs, error texts and answers never reach the model; secrets in inputs and notes are redacted; the
+    contract's secret rule passes on what was stored."""
+    c = FakeMlflow()
+    secret_inputs = {"sql": SQL, "headers": {"Authorization": "Bearer abc.def.ghi12"}, "token": "tok123456"}
+    for i, value in enumerate((1, 0.5, 0)):
+        c.trace(f"t{i}", "s1", "ana", "revenue by region? mail me at ana@corp.com",
+                rates=[rating(f"a{i}", value, "call me at ana@corp.com, password=hunter2xx")],
+                spans=[span("run_sql", secret_inputs), span("search_docs", {"q": "x"}, error=True)],
+                when=T0 + timedelta(minutes=i))
+    llm.queue.extend([answer(cand("fact", {"content": "ana's mail is [redacted]"}, "mail me at [redacted]"))] * 3)
+    bf.run(mem, c, "exp")
+    sent = "\n".join(prompt(llm, i) for i in range(3))
+    for leak in ("CANARY", "ana@corp.com", "hunter2xx", "abc.def.ghi12", "tok123456", "ACME", "125000"):
+        assert leak not in sent, leak
+    counts = contract_counts(dsn, prefix)
+    assert counts["feedback_backfill.no_secrets"] == 0
