@@ -1,7 +1,7 @@
 # Feedback backfill: memory and research playbooks from rated MLflow traces (simple version)
 
-**Approved**: <not yet>
-**Settled mid-build:** none
+**Approved**: 2026-12-11 - user: "Aprovado"
+**Settled mid-build:** the note key was not given at approval: `run(..., note_key=None)` / `--note-key`; without it the note is the assessment's `rationale`, else the only text value in its metadata (decided by the builder, the open question stays for the real run)
 **Proof:** <not yet>
 **Review:** <not yet>
 **Fix pass:** <not yet>
