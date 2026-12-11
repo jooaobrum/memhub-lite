@@ -368,6 +368,7 @@ def test_contract(mem, llm, dsn, prefix):
     assert set(counts) == {"feedback_backfill.cites_trace_and_rating", "feedback_backfill.playbook_has_pass",
                            "feedback_backfill.team_knowledge_reviewed", "feedback_backfill.no_secrets",
                            "feedback_backfill.type_valid"}
+    print("contract", json.dumps(counts, sort_keys=True))  # proof.md pastes this line
     assert all(v == 0 for v in counts.values()), counts
 
 
