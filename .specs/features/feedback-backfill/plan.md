@@ -108,6 +108,8 @@ flowchart LR
 | 3. Message shape per rated trace | in order: `user`: the request text; `tool` (pass only): `"<tool name> (ok)"` or `"<tool name> (error)"` followed by the masked, redacted JSON inputs, at most 2,000 chars, one per TOOL span in start order; `user`, one per note: `"Feedback (<verdict>) on this answer: <note>"` at the rating's time. **No answer text, no tool output, no error text** (an error message can quote data, C1). Timestamps are the trace's request time | sending the answer (C1: result values land in fields grounded by the user's quote). Sending tool outputs (Q5: "Inputs + status only") |
 | 4. Playbooks only from pass, by construction | two `Memory` objects on the same db and `table_prefix`: `pass_mem` with `memory.md`, and `rated_mem` with a copy written to a temp directory at run time, whose frontmatter has no `research_playbook` and whose prompt line about playbooks is removed. Evidence: `[{"kind": "mlflow_trace", "id": trace_id}] + [{"kind": "mlflow_assessment", "id": a.assessment_id, "value": "pass" \| "partial" \| "fail", "score": 1 \| 0.5 \| 0} per counted rating]` | rejecting playbook candidates after `add` (C3: a MERGE into a good playbook returns that playbook's id, so it was rejected; H2: lost on a crash). Prompt text alone: the model can still propose one |
 
+| 5. Feedback switch | `run(..., feedback=True)`, CLI `--feedback` / `--no-feedback`, env `BACKFILL_FEEDBACK=1\|0`; **no default in `main()`**: it refuses to start until one is given. `feedback=False`: every trace with a user is sent the way a pass trace is (request + masked, redacted tool steps; never the answer or outputs), on `pass_mem`, with no notes, evidence `[mlflow_trace]` only, thread `<session>/<trace_id>/all`, and nothing skipped for its rating. Same redaction, same types, same review in both modes, so the comparison measures only the feedback | a switch that also changes redaction or types: the test would no longer isolate the feedback. A silent default: a run on the real prefix in the wrong mode is not undone (both modes' threads differ, so switching later extracts everything again and reconcile MERGEs) |
+
 - Nothing else in this change is hard to reverse: it writes only on a test prefix until you give the go-ahead.
 
 ## Criteria
@@ -164,6 +166,23 @@ flowchart LR
 14. WHEN a run ends THEN the backfill SHALL run the contract's SQL rules on its prefix and print each rule id with its count; a non-zero count SHALL make `main()` exit non-zero
     - check: `test_end_of_run_check` (a seeded bad row makes `playbook_only_from_pass` count 1)
 
+### S5: Does the feedback add value? Switch and comparison (P1)
+
+15. WHEN `feedback=False` THEN the backfill SHALL send every trace with a user as door 5 says, and `rated_trace_read` / `playbook_only_from_pass` SHALL not apply to its rows (they cite no rating); every other rule SHALL pass
+    - same fake experiment in both modes: on → t1 (`0`) sends user + note on `rated_mem`; off → t1 sends user + tool steps on `pass_mem`, no note; the unrated t2 is skipped on, sent off
+    - check: `test_feedback_switch`; contract `feedback_backfill.no_secrets`, `team_knowledge_reviewed`, `type_valid` in both modes
+16. IF `main()` is given neither `--feedback` nor `--no-feedback` (nor the env) THEN it SHALL exit with a message naming them, before any read or write
+    - check: `test_main_needs_mode`
+17. `examples/research/compare_feedback.py` SHALL, for a cutoff date, backfill the traces before it twice, into `<prefix>_fb_on` and `<prefix>_fb_off`, approve every waiting candidate in both copies (as a test lead, copies only), and score both on the **held-out traces after the cutoff rated pass**:
+    - `hit@5`: share of held-out requests whose `search(request, top_k=5)` returns at least one memory
+    - `tool_recall@5`: share of a held-out trace's tool names that appear in its 5 hits, averaged over traces
+    - `bad_share`: share of stored memories whose evidence cites only traces rated fail (off mode can store them; on mode only through notes)
+    - size and cost: memories by type, drops by reason, extraction calls
+    - a blind sample: 30 memories from each copy, shuffled, written to `compare_sample.csv` with a hidden column for the mode, for a person to mark useful or not
+    and print one table with both modes side by side
+    - fake experiment: 10 sessions before the cutoff, 4 rated-pass traces after → both copies built, every metric printed, the real prefix untouched
+    - check: `test_compare` (fake models, dev Postgres)
+
 ## Out of scope
 
 | Excluded | Why |
@@ -174,6 +193,8 @@ flowchart LR
 | Running on your real tables | needs your go-ahead (Guardrails: Cost) |
 | Promoting a user memory to the team when several users repeat it | the dream already does this; unchanged |
 | Ratings from people other than the session user | Q4: raters are the session's own users |
+| Choosing the winner automatically | the numbers and the blind sample go to you; whether feedback earns its place is your call |
+| Scoring answer quality with a model judge | needs a golden set for your domain; the metrics above need none. Possible next step |
 | Detecting data values in prose | no rule can tell "ACME Corp" from a table name; prevented upstream (Must never 1-3) and by the lead's review |
 
 ## Assumptions
@@ -190,6 +211,7 @@ flowchart LR
 3. If a rating goes down after extraction (pass → fail), should the old playbook be flagged for the lead? Recommended: not now, Out of scope.
 4. On a partial rating, send the tool steps too (as context for `definition` / `dead_end`; still never a playbook)? Recommended: no.
 5. Blocks: the profile output from `queries/profile_traces.py`.
+6. Comparison (criterion 17): are `hit@5`, `tool_recall@5`, `bad_share` and a blind sample of 30 per mode the right evidence for "the feedback provides value"? And which cutoff: recommended, the date that leaves the last 20% of rated-pass traces held out.
 
 ## Answers
 
@@ -202,6 +224,7 @@ flowchart LR
 - Q7 Prior run: "No, never ran it (Recommended)" → Changes underneath (thread ids need no namespace)
 - Q8 Must never: "Data rows/secrets in memory" → Must never
 - Rating values: "To precise: pass 1, partial 0.5 and fail 0" → Source behavior; criterion 3; door 4 evidence
+- Switch: "Ok. I also need a enable and not enable on the feedback because i need to run a test first to see if the feedback provides value or not to the memory" → door 5; criteria 15-17; open question 6. ("Ok" is not read as approval: open questions 1-6 stand)
 
 ## Sources
 

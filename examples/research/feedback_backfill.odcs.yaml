@@ -20,8 +20,10 @@ schema:
   - name: memory
     physicalName: "{p}_memory"    # {p} = table_prefix; the test prefix on dev
     dataGranularityDescription: >
-      one row per version of a memory (memory_id, version); the backfill's rows are those whose evidence
-      holds at least one {"kind": "mlflow_assessment"} entry
+      one row per version of a memory (memory_id, version); the backfill's rows are those whose evidence holds
+      an {"kind": "mlflow_trace"} entry. With feedback on they also hold {"kind": "mlflow_assessment"}; with
+      feedback off (plan door 5) they hold none, and cites_trace_and_rating / playbook_only_from_pass do not
+      select them
     quality:
       - id: feedback_backfill.cites_trace_and_rating
         description: every backfilled version cites at least one trace and one rating of that trace
