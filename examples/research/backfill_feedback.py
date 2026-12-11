@@ -10,7 +10,10 @@ Each trace with a `user_feedback` rating (1 pass, 0.5 partial, 0 fail) and a use
 `add(messages, infer=True)` once, on the thread `<session>/<trace_id>/<verdict>`: a trace rated later, or
 re-rated, is read on the next run, and a second run over the same ratings writes nothing. The verdict is the
 lowest valid rating. A pass sends the request, the tool steps and the notes; partial and fail send the request
-and the notes. The answer and the tool outputs are never sent. memhub-lite does not depend on mlflow;
+and the notes. The answer and the tool outputs are never sent; secrets and SQL literals are masked. A trace
+whose extraction failed is read again on the next run. `feedback=False` (`--no-feedback`) sends every trace
+with a user like a pass, without notes: backfill both ways into two prefixes to see what the ratings add.
+memhub-lite does not depend on mlflow;
 `client` is the app's `mlflow.MlflowClient()`.
 """
 from __future__ import annotations
@@ -147,10 +150,18 @@ def messages_of(trace: Any, verdict: str, notes: list[dict[str, Any]]) -> list[d
     return [dict(m, content=redact(m["content"])) for m in out]
 
 
-def run(mem: Any, client: Any, experiment_name: str, *, workspace_id: str = "research",
+def forget(mem: Any, workspace_id: str, thread_id: str) -> None:
+    """Delete a thread's watermark, so memhub reads that trace again on the next run (a failed extraction)."""
+    from psycopg import sql
+    with mem.store.tx() as cur:
+        cur.execute(sql.SQL("DELETE FROM {} WHERE workspace_id = %s AND thread_id = %s").format(mem.store.runs),
+                    (workspace_id, thread_id))
+
+
+def run(mem: Any, client: Any, experiment_name: str, *, workspace_id: str = "research", feedback: bool = True,
         note_key: str | None = None) -> dict[str, dict[str, Any]]:
-    """Every rated trace through `add(infer=True)`; returns, per trace id, its verdict and result, or why it was
-    skipped."""
+    """Every rated trace (every trace with a user when `feedback=False`) through `add(infer=True)`; returns, per
+    trace id, its verdict and result, why it was skipped, or why it failed (it is read again on the next run)."""
     out: dict[str, dict[str, Any]] = {}
     for session, traces in sessions(client, experiment_name).items():
         for t in traces:
@@ -158,34 +169,71 @@ def run(mem: Any, client: Any, experiment_name: str, *, workspace_id: str = "res
             if not user:
                 out[trace_id] = {"skipped": "no user"}
                 continue
-            kept, left = ratings(t, note_key)
-            if not kept:
-                out[trace_id] = {"skipped": "; ".join(left) or "unrated"}
-                continue
-            verdict = VERDICTS[min(r["score"] for r in kept)]
+            kept: list[dict[str, Any]] = []
+            verdict = "all"
+            if feedback:
+                kept, left = ratings(t, note_key)
+                if not kept:
+                    out[trace_id] = {"skipped": "; ".join(left) or "unrated"}
+                    continue
+                verdict = VERDICTS[min(r["score"] for r in kept)]
             evidence = [{"kind": "mlflow_trace", "id": trace_id}] + [
                 {"kind": "mlflow_assessment", "id": r["id"], "value": r["verdict"], "score": r["score"]}
                 for r in kept]
+            thread = f"{session}/{trace_id}/{verdict}"
             m = mem.scope(workspace_id=workspace_id, user_id=user, run_id=session)
-            res = m.add(messages_of(t, verdict, kept), infer=True, thread_id=f"{session}/{trace_id}/{verdict}",
-                        evidence=evidence)
+            try:
+                res = m.add(messages_of(t, verdict, kept), infer=True, thread_id=thread, evidence=evidence)
+            except Exception as exc:  # noqa: BLE001 - one trace's failure must not stop the backfill
+                forget(mem, workspace_id, thread)
+                out[trace_id] = {"verdict": verdict, "failed": f"{type(exc).__name__}: {exc}"}
+                continue
+            bad = [d.reason for d in res.dropped if d.reason.startswith("bad_output")]
+            if bad:
+                forget(mem, workspace_id, thread)
+                out[trace_id] = {"verdict": verdict, "failed": bad[0], "events": res.events}
+                continue
             out[trace_id] = {"verdict": verdict, "events": res.events, "dropped": res.dropped}
     return out
 
 
+def summary(results: dict[str, dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """Counts to compare two runs: traces by outcome and verdict, memories by type and event, drops by reason."""
+    out: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for r in results.values():
+        outcome = "skipped" if "skipped" in r else "failed" if "failed" in r else r["verdict"]
+        out["traces"][outcome] += 1
+        for e in r.get("events", []) if "failed" not in r else []:
+            out["memories"][f"{e.type} {e.event}"] += 1
+        for d in r.get("dropped", []):
+            out["dropped"][d.reason.split(":")[0]] += 1
+    return {k: dict(sorted(v.items())) for k, v in out.items()}
+
+
 def main() -> None:  # pragma: no cover - needs a database, MLflow and Azure OpenAI
+    import argparse
+
     import mlflow
     from langchain_openai import AzureChatOpenAI, AzureOpenAIEmbeddings
     from psycopg_pool import ConnectionPool
 
     from memhub_lite import Memory
 
+    args = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    args.add_argument("--prefix", default="memhub_backfill", help="table_prefix: try a copy before the real one")
+    args.add_argument("--no-feedback", action="store_true", help="every trace with a user, ratings ignored")
+    args.add_argument("--note-key", help="the assessment metadata key that holds the note")
+    args.add_argument("--workspace", default="research")
+    a = args.parse_args()
     mem = Memory(db=ConnectionPool(os.environ["DATABASE_URL"]),
                  llm=AzureChatOpenAI(azure_deployment=os.environ["CHAT_DEPLOYMENT"]),
                  embedder=AzureOpenAIEmbeddings(azure_deployment=os.environ["EMBEDDING_DEPLOYMENT"]),
-                 config={"memory": str(HERE / "memory.md"), "table_prefix": "memhub_backfill"})
-    for trace_id, r in run(mem, mlflow.MlflowClient(), os.environ["MLFLOW_EXPERIMENT"]).items():
-        print(trace_id, r)
+                 config={"memory": str(HERE / "memory.md"), "table_prefix": a.prefix})
+    results = run(mem, mlflow.MlflowClient(), os.environ["MLFLOW_EXPERIMENT"], workspace_id=a.workspace,
+                  feedback=not a.no_feedback, note_key=a.note_key)
+    for trace_id, r in results.items():
+        print(trace_id, {k: v for k, v in r.items() if k != "events"})
+    print(json.dumps(summary(results), indent=2))
 
 
 if __name__ == "__main__":

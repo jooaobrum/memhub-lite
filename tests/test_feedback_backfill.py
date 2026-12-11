@@ -273,3 +273,109 @@ def test_never_sent(mem, llm, dsn, prefix):
         assert leak not in sent, leak
     counts = contract_counts(dsn, prefix)
     assert counts["feedback_backfill.no_secrets"] == 0
+
+
+# --- S3: switch, failure, rerun, contract ----------------------------------------------------------------------
+
+def experiment() -> FakeMlflow:
+    c = FakeMlflow()
+    tools = [span("run_sql", {"sql": "SELECT region FROM sales.orders_v2"})]
+    c.trace("t1", "s1", "ana", "q1", rates=[rating("a1", 0, "wrong table, use sales.orders_v2")], spans=tools)
+    c.trace("t2", "s1", "ana", "q2", spans=tools, when=T0 + timedelta(minutes=5))
+    c.trace("t3", "s2", "bruno", "q3", rates=[rating("a3", 1)], spans=tools, when=T0 + timedelta(minutes=9))
+    return c
+
+
+def test_feedback_off(mem, llm, dsn, prefix):
+    llm.queue.extend([NONE] * 3)
+    out = bf.run(mem, experiment(), "exp", feedback=False)
+    assert {k: v["verdict"] for k, v in out.items()} == {"t1": "all", "t2": "all", "t3": "all"}
+    assert all("run_sql (ok)" in prompt(llm, i) and "user: Feedback" not in prompt(llm, i) for i in range(3))
+    assert runs(dsn, prefix) == {"s1/t1/all", "s1/t2/all", "s2/t3/all"}
+
+
+def test_feedback_off_evidence(mem, llm):
+    c = FakeMlflow()
+    c.trace("t1", "s1", "ana", "show totals in BRL please", rates=[rating("a1", 0)])
+    llm.queue.append(answer(cand("preference", {"content": "totals in BRL"}, "show totals in BRL please")))
+    ev = bf.run(mem, c, "exp", feedback=False)["t1"]["events"][0]
+    row = mem.scope(workspace_id=WS, user_id="ana", run_id="r").get(ev.id)
+    assert [e for e in row.evidence if e["kind"].startswith("mlflow")] == [{"kind": "mlflow_trace", "id": "t1"}]
+
+
+@pytest.mark.parametrize("failure", [[RuntimeError("429"), RuntimeError("429")], [{"bad": 1}, {"bad": 1}]])
+def test_failed_retried(mem, llm, dsn, prefix, failure):
+    """A model failure (bad_output) is reported and the trace read again on the next run; a trace that worked is
+    not read again."""
+    c = FakeMlflow()
+    c.trace("t1", "s1", "ana", "show totals in BRL please", rates=[rating("a1", 1)])
+    c.trace("t2", "s1", "ana", "q2", rates=[rating("a2", 1)], when=T0 + timedelta(minutes=5))
+    llm.queue.extend(failure + [NONE])
+    out = bf.run(mem, c, "exp")
+    assert out["t1"]["failed"].startswith("bad_output") and "failed" not in out["t2"]
+    assert runs(dsn, prefix) == {"s1/t2/pass"}
+    llm.queue.append(answer(cand("preference", {"content": "totals in BRL"}, "show totals in BRL please")))
+    out = bf.run(mem, c, "exp")
+    assert [e.event for e in out["t1"]["events"]] == ["ADD"] and out["t2"]["events"] == [] and llm.invokes == 4
+
+
+def test_add_raises(mem, llm, dsn, prefix, monkeypatch):
+    c = FakeMlflow()
+    c.trace("t1", "s1", "ana", "q1", rates=[rating("a1", 1)])
+    llm.queue.append(answer(cand("fact", {"content": "q1"}, "q1")))
+    monkeypatch.setattr(mem.store, "write", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down")))
+    out = bf.run(mem, c, "exp")
+    assert out["t1"] == {"verdict": "pass", "failed": "RuntimeError: db down"} and runs(dsn, prefix) == set()
+
+
+def test_rerun_writes_nothing(mem, llm, dsn, prefix):
+    c = experiment()
+    llm.queue.extend([answer(cand("definition", {"term": "orders", "meaning": "order lines",
+                                                 "source": "sales.orders_v2"}, "use sales.orders_v2")), NONE])
+    bf.run(mem, c, "exp")
+    with psycopg.connect(dsn) as conn:
+        before = conn.execute(f"SELECT count(*) FROM {prefix}_memory").fetchone()[0]
+    invokes = llm.invokes
+    again = bf.run(mem, c, "exp")
+    with psycopg.connect(dsn) as conn:
+        after = conn.execute(f"SELECT count(*) FROM {prefix}_memory").fetchone()[0]
+    assert (after, llm.invokes) == (before, invokes) == (1, 2)
+    assert all(r.get("events", []) == [] for r in again.values())
+
+
+def test_summary(mem, llm):
+    llm.queue.extend([answer(cand("dead_end", {"attempt": "sales.orders", "why_failed": "replaced"}, "wrong table"),
+                             cand("nope", {"content": "x"}, "wrong table")), NONE])
+    s = bf.summary(bf.run(mem, experiment(), "exp"))
+    assert s == {"traces": {"fail": 1, "pass": 1, "skipped": 1}, "memories": {"dead_end PENDING": 1},
+                 "dropped": {"invalid_fields": 1}}
+
+
+def test_contract(mem, llm, dsn, prefix):
+    """Every contract rule passes after a mixed run (feedback on, then off into the same prefix)."""
+    tool_md = experiment()
+    playbook = {"question_pattern": "regional totals", "outcome": "solved",
+                "steps": [{"tool": "run_sql", "action": "group by region", "detail": "sales.orders_v2"}]}
+    t3 = tool_md.traces[2]
+    tool_id = messages(bf.messages_of(t3, "pass", bf.ratings(t3)[0]))[1].id
+    llm.queue.extend([answer(cand("dead_end", {"attempt": "sales.orders", "why_failed": "replaced"}, "wrong table")),
+                      answer(cand("research_playbook", playbook, "run_sql (ok)", tool_id),
+                             cand("fact", {"content": "bruno asks q3"}, "q3"))])
+    bf.run(mem, tool_md, "exp")
+    llm.queue.extend([NONE] * 3)
+    bf.run(mem, tool_md, "exp", feedback=False)
+    counts = contract_counts(dsn, prefix)
+    assert set(counts) == {"feedback_backfill.cites_trace_and_rating", "feedback_backfill.playbook_has_pass",
+                           "feedback_backfill.team_knowledge_reviewed", "feedback_backfill.no_secrets",
+                           "feedback_backfill.type_valid"}
+    assert all(v == 0 for v in counts.values()), counts
+
+
+def test_playbook_rule_catches(mem, llm, dsn, prefix):
+    """The contract rule is not empty: a playbook whose ratings hold no pass is counted."""
+    c = FakeMlflow()
+    t = c.trace("t1", "s1", "ana", "q1", rates=[rating("a1", 0)], spans=[span("run_sql", {"sql": "SELECT 1"})])
+    playbook = {"question_pattern": "x", "outcome": "solved", "steps": [{"tool": "t", "action": "a", "detail": "d"}]}
+    llm.queue.append(answer(cand("research_playbook", playbook, "q1")))
+    bf.run(mem, c, "exp")
+    assert t and contract_counts(dsn, prefix)["feedback_backfill.playbook_has_pass"] == 1
