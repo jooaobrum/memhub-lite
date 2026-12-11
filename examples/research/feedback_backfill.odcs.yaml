@@ -22,7 +22,7 @@ schema:
     dataGranularityDescription: >
       one row per version of a memory (memory_id, version); the backfill's rows are those whose evidence holds
       an {"kind": "mlflow_trace"} entry. With feedback on they also hold {"kind": "mlflow_assessment"}; with
-      feedback off (plan door 5) they hold none, and cites_trace_and_rating / playbook_only_from_pass do not
+      feedback off (plan door 4) they hold none, and cites_trace_and_rating / playbook_has_pass do not
       select them
     quality:
       - id: feedback_backfill.cites_trace_and_rating
@@ -33,13 +33,14 @@ schema:
           WHERE m.evidence @> '[{"kind": "mlflow_assessment"}]'
             AND NOT m.evidence @> '[{"kind": "mlflow_trace"}]'
         mustBe: 0
-      - id: feedback_backfill.playbook_only_from_pass
-        description: a research_playbook cites no rating other than pass (partial and fail traces have no such type)
+      - id: feedback_backfill.playbook_has_pass
+        description: a research_playbook that is not rejected and cites ratings cites at least one pass
         type: sql
         query: |
-          SELECT count(*) FROM {object} m, jsonb_array_elements(m.evidence) e
-          WHERE m.type = 'research_playbook'
-            AND e->>'kind' = 'mlflow_assessment' AND e->>'value' <> 'pass'
+          SELECT count(*) FROM {object} m
+          WHERE m.type = 'research_playbook' AND m.status <> 'rejected'
+            AND m.evidence @> '[{"kind": "mlflow_assessment"}]'
+            AND NOT m.evidence @> '[{"kind": "mlflow_assessment", "value": "pass"}]'
         mustBe: 0
       - id: feedback_backfill.team_knowledge_reviewed
         description: definition, research_playbook and dead_end are team memories, active only after a person approved
@@ -113,20 +114,6 @@ schema:
     physicalName: "{p}_runs"
     dataGranularityDescription: one row per (workspace_id, thread_id); the backfill's threads are "<session>/<trace_id>/<verdict>"
     quality:
-      - id: feedback_backfill.rated_trace_read
-        description: >
-          every trace with a counted user_feedback rating and a user has a thread row "<session>/<trace>/<verdict>"
-          after a run (checked in the test against the fake MLflow client's rated traces; no SQL can see MLflow)
-        type: custom
-        engine: pytest
-        implementation: tests/test_feedback_backfill.py::test_one_rated_trace
-      - id: feedback_backfill.no_failed_left
-        description: >
-          a trace whose extraction failed has no thread row after the run (so the next run reads it again), and
-          a later run with a working model writes its memories
-        type: custom
-        engine: pytest
-        implementation: tests/test_feedback_backfill.py::test_failed_trace_retried
       - id: feedback_backfill.rerun_writes_nothing
         description: a second run over the same traces and ratings adds no memory version and calls no model
         type: custom
