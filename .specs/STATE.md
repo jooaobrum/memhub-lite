@@ -1,5 +1,17 @@
 # Project state
 
+## Guardrails
+
+- Targets: "dev" is a local Postgres with pgvector (`$MEMHUB_TEST_DSN`, else the pgvector Docker container `tests/pg.py` starts) under a test `table_prefix`; agents never write to a user's real database or real prefix
+- Layers and naming: library code in `src/memhub_lite/` (no `mlflow` import, issue #8 lean rule); integrations live in `examples/<domain>/`, loaded by path in tests; tables are `{table_prefix}_*`
+- Contracts: ODCS v3 next to the example that writes the rows (`examples/<domain>/*.odcs.yaml`); checks are hand-written pytest functions named by rule id, run on the dev Postgres (no datacontract-cli in the repo)
+- Bad rows: extraction drops are returned in `WriteResult.dropped` with a reason code (AD-023), never stored
+- History default: every change is a new version; nothing is overwritten (F1-F6)
+- Cost: a backfill on a real prefix needs the user's go-ahead; try it on a copy prefix first
+- PII: tool outputs and query results never reach extraction (feedback-backfill); the user owns what their sessions said (AD-014)
+- Size budget: AD-050 (at most 11 modules, 4,200 source lines in `src/`; 4,190 used on 2026-12-11)
+- Commands: `uv run pytest`, `uv run ruff check`
+
 ## Decisions
 
 | ID | Decision | Rationale | Status | Date |
