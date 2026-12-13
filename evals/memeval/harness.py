@@ -71,6 +71,99 @@ Memories:
 Question: {question}"""
 
 
+# Campaign 2 answerer styles (the harness's answerer, not memhub). Each names what it adds to the incumbent's wording.
+GROUNDED_PROMPT = """You answer a question about a person's past conversations using only the memories below.
+Each memory starts with the date it was observed; resolve relative dates ("last week", "yesterday") against it.
+Combine memories when the answer needs several, and when they point to an answer without stating it, give your
+best inference. Check whom each memory is about: use a memory only when it is about the person, thing or event the
+question asks about, and do not give one person's memory as another's. When the question assumes something the
+memories do not state (an event, a plan, a detail nobody mentioned), do not supply it. In both cases, and when no
+memory is relevant, reply exactly "I don't know".
+Reply with the shortest phrase that answers the question - no explanation.
+
+Question date: {date}
+Memories:
+{memories}
+
+Question: {question}
+Answer:"""
+
+ADAPTIVE_PROMPT = """You answer a question about a person's past conversations using only the memories below.
+Each memory starts with the date it was observed; resolve relative dates ("last week", "yesterday") against it.
+If the question asks for several things (activities, items, events, places) or for a duration or the gap between
+two dates, first list every memory that bears on it, one line each with its date, and work the result out from the
+list. Otherwise answer at once. When the memories point to an answer without stating it, give your best inference.
+Write the final line as "Answer: <shortest phrase that answers the question>". Write "Answer: I don't know" only
+when no memory is relevant.
+
+Question date: {date}
+Memories:
+{memories}
+
+Question: {question}"""
+
+ADAPTIVE_GROUNDED_PROMPT = """You answer a question about a person's past conversations using only the memories below.
+Each memory starts with the date it was observed; resolve relative dates ("last week", "yesterday") against it.
+Check whom each memory is about: use a memory only when it is about the person, thing or event the question asks
+about, and do not give one person's memory as another's. When the question assumes something the memories do not
+state (an event, a plan, a detail nobody mentioned), do not supply it: answer "I don't know".
+If the question asks for several things (activities, items, events, places) or for a duration or the gap between
+two dates, first list every memory that bears on it, one line each with its date, and work the result out from the
+list. Otherwise answer at once. When the memories point to an answer without stating it, give your best inference.
+Write the final line as "Answer: <shortest phrase that answers the question>". Write "Answer: I don't know" when no
+memory is relevant.
+
+Question date: {date}
+Memories:
+{memories}
+
+Question: {question}"""
+
+
+_HEAD = """You answer a question about a person's past conversations using only the memories below.
+Each memory starts with the date it was observed; resolve relative dates ("last week", "yesterday") against it.
+"""
+_PERSON = """Check whom each memory is about. Use a memory only if it is about the person the question names; a memory about
+someone else is not an answer, even when the topic is the same. When the only memories on the topic are about another
+person, reply exactly "I don't know". About the right person, combine memories and, when they point to an answer
+without stating it, give your best inference.
+"""
+_PREMISE = """A question for a specific fact (who, what, which, where, when, why) about something no memory mentions for that
+person (an event, object, plan, gift or detail they never state) is answered "I don't know". A question that asks whether
+someone would, might or is likely to do something is answered by inference from what the memories show about them.
+"""
+_LIST = """If the question asks for several things (activities, items, events, places) or for a duration or the gap between two
+dates, first list every memory that bears on it, one line each with its date, and work the result out from the list.
+Otherwise answer at once.
+"""
+_TAIL_SHORT = """Reply with the shortest phrase that answers the question - no explanation. Reply exactly "I don't know" only
+when no memory is relevant.
+
+Question date: {date}
+Memories:
+{memories}
+
+Question: {question}
+Answer:"""
+_TAIL_FINAL = """Write the final line as "Answer: <shortest phrase that answers the question>". Write "Answer: I don't know" only
+when no memory is relevant.
+
+Question date: {date}
+Memories:
+{memories}
+
+Question: {question}"""
+PERSON_PROMPT = _HEAD + _PERSON + _TAIL_SHORT
+ADAPTIVE_PERSON_PROMPT = _HEAD + _PERSON + _LIST + _TAIL_FINAL
+ADAPTIVE_PREMISE_PROMPT = _HEAD + _PERSON + _PREMISE + _LIST + _TAIL_FINAL
+
+# style -> (template, whether the reply ends in an "Answer:" line)
+STYLES = {"short": (ANSWER_PROMPT, False), "reason": (REASON_PROMPT, True), "grounded": (GROUNDED_PROMPT, False),
+          "adaptive": (ADAPTIVE_PROMPT, True), "adaptive_grounded": (ADAPTIVE_GROUNDED_PROMPT, True),
+          "person": (PERSON_PROMPT, False), "adaptive_person": (ADAPTIVE_PERSON_PROMPT, True),
+          "adaptive_premise": (ADAPTIVE_PREMISE_PROMPT, True)}
+
+
 GRADE_PROMPT = """Grade a generated answer against the gold answer to a question about a past conversation.
 Be generous with form: the same meaning, the same date in another format, or a gold answer contained in a longer
 generated answer is CORRECT. A different fact, a missing key part, or a wrong date is WRONG.
@@ -212,10 +305,10 @@ def ask(mem: Memory, conv: Conversation, q: Question, *, ks: list[int], top_k: i
             out[f"recall@{k}"] = None if not q.evidence else float(bool(got & q.evidence))
         shown = hits[:top_k]
         context = "\n".join(f"- ({_when(h.observed_at)}) {h.content}" for h in shown) or "(none)"
-        template = REASON_PROMPT if style == "reason" else ANSWER_PROMPT
+        template = STYLES[style][0]
         prompt = template.format(date=_when(q.date), memories=context, question=q.text)
     reply = answerer.invoke([("human", prompt)]).strip()
-    answer = final(reply) if style == "reason" else reply
+    answer = final(reply) if STYLES[style][1] else reply
     if declined(answer) and not q.abstain:  # a model grader sometimes passes "I don't know"; it never answers
         correct, why = 0.0, "declined"
     else:

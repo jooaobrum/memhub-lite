@@ -1,0 +1,24 @@
+name: final_c2
+notes: 'final + the campaign-2 answerer (adaptive_person): use only memories about the person asked, list matching
+  memories first for list and duration questions. Extraction and reconcile are final.yaml''s, unchanged.'
+show_dates: true
+plain_types: true
+answer_style: adaptive_person
+extract_instructions: 'Propose memories as candidates: one per durable fact a person states about themselves or someone
+  else (identity, relationships, preferences, plans, events, possessions, opinions). Write each as one self-contained
+  sentence that names the person and keeps the specifics exactly as said: names of people, pets, places, books, songs,
+  artworks and products, numbers, colours, and what a shared photo shows. Never generalise a specific ("a sunset with
+  a palm tree", not "a nature painting"). Turn every relative date ("yesterday", "last week", "a few weeks ago") into
+  an absolute one using the message''s timestamp, e.g. "the week before 8 May 2023"; never leave a relative date in
+  a memory. Split a message that states several facts into several candidates. Skip greetings, small talk, thanks
+  and questions. Every candidate MUST have `quotes`: words copied verbatim from the message that states it, with that
+  message''s `message_id`; a candidate without a quote is discarded. Name `entities` only of the entity types listed
+  (none listed: leave `entities` empty) and an `area` only when one is listed.'
+judge_instructions: 'Two memory statements of the same type about the same subjects. Answer `same` only if the new
+  one adds nothing to the stored one: no new detail, date, name, place or event. Answer `updates` only if the new
+  one makes the stored one no longer true: a changed state of the very same thing (a new job replacing the old one,
+  a move to a new city, a changed preference). Two events, even similar ones on different days, are `unrelated`; a
+  statement that adds a detail, a reason or a feeling about the same thing is `unrelated`. When in doubt, answer `unrelated`.'
+top_k: 20
+models:
+  chat: gpt-6-luna
