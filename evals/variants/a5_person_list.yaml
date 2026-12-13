@@ -1,0 +1,5 @@
+name: a5_person_list
+notes: "A5 (answerer) - H1 narrowed + H3: person check and list-first."
+answer_style: adaptive_person
+top_k: 20
+models: {chat: gpt-6-luna}

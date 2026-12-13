@@ -167,3 +167,8 @@ Cost and what is left:
 Models: gpt-6-luna rejects `temperature` (the harness leaves it out for gpt-5/6 and o-series models).
 gpt-5.6-luna refuses function tools on /v1/chat/completions unless `reasoning_effort` is `none`, so memhub cannot
 use it through `ChatOpenAI` as is.
+
+## Tuning round 3 (2026-11-24): the answerer, abstention (campaign 2)
+LoCoMo's unanswerable questions (category 5, "not mentioned") swap a person or a detail; the incumbent answers them 30-55% correctly. `campaign2/evaluate.py` scores a stored run
+with any answer variant (`answer_style` in a variant: `short`, `reason`, `grounded`, `adaptive`, `adaptive_grounded`, `person`, `adaptive_person`, `adaptive_premise`).
+`variants/final_c2.yaml` (`adaptive_person`) lifts abstention to 77-82 on four sets with accuracy within the noise and no more declined answerable questions; see LEDGER.md.

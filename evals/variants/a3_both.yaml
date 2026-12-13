@@ -1,0 +1,5 @@
+name: a3_both
+notes: "A3 (answerer) - H1 + H3 in one prompt."
+answer_style: adaptive_grounded
+top_k: 20
+models: {chat: gpt-6-luna}

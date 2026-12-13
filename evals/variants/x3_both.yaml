@@ -1,0 +1,27 @@
+name: x3_both
+notes: X3 (write) - H2 + H6.
+show_dates: true
+plain_types: true
+extract_instructions: 'Propose memories as candidates: one per durable fact a person states about themselves or someone
+  else (identity, relationships, preferences, plans, events, possessions, opinions). Write each as one self-contained
+  sentence that names the person and keeps the specifics exactly as said: names of people, pets, places, books, songs,
+  artworks and products, numbers, colours, and what a shared photo shows. Never generalise a specific ("a sunset with
+  a palm tree", not "a nature painting"). Turn every relative date ("yesterday", "last week", "a few weeks ago") into
+  an absolute one using the message''s timestamp, e.g. "the week before 8 May 2023"; never leave a relative date in
+  a memory. Also keep a short status update or reaction that says how something is going ("the store is doing great",
+  "hard work is paying off") and a short reply that answers a question ("It''s Shia Labeouf" to "who do you like?"):
+  write it as a full sentence with the subject and topic taken from the message it answers or follows, so it stands
+  alone. When a person states a preference, taste, habit or dislike, write it as "<person> prefers / likes / dislikes
+  / usually <thing>" and add the reason when one is given. Split a message that states several facts into several
+  candidates. Skip greetings, small talk, thanks and questions. Every candidate MUST have `quotes`: words copied verbatim
+  from the message that states it, with that message''s `message_id`; a candidate without a quote is discarded. Name
+  `entities` only of the entity types listed (none listed: leave `entities` empty) and an `area` only when one is
+  listed.'
+judge_instructions: 'Two memory statements of the same type about the same subjects. Answer `same` only if the new
+  one adds nothing to the stored one: no new detail, date, name, place or event. Answer `updates` only if the new
+  one makes the stored one no longer true: a changed state of the very same thing (a new job replacing the old one,
+  a move to a new city, a changed preference). Two events, even similar ones on different days, are `unrelated`; a
+  statement that adds a detail, a reason or a feeling about the same thing is `unrelated`. When in doubt, answer `unrelated`.'
+top_k: 20
+models:
+  chat: gpt-6-luna

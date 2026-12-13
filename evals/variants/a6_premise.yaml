@@ -1,0 +1,5 @@
+name: a6_premise
+notes: "A6 (answerer) - A5 + decline specific facts no memory states, keep inference for would/likely."
+answer_style: adaptive_premise
+top_k: 20
+models: {chat: gpt-6-luna}

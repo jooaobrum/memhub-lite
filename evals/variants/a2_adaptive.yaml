@@ -1,0 +1,5 @@
+name: a2_adaptive
+notes: "A2 (answerer) - H3: list the matching memories first for list and duration questions, answer at once otherwise."
+answer_style: adaptive
+top_k: 20
+models: {chat: gpt-6-luna}
